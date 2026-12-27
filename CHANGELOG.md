@@ -2,7 +2,7 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer](https://semver.org/).
 
-## [1.3.0] - Unreleased
+## [1.3.0] - 2026-12-27
 
 ### Added
 - **Find a socket:** name a wall socket, measure it with eight quick scans, compare. Results are ranked by the weaker direction and kept.

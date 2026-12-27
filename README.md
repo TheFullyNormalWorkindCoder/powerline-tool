@@ -35,6 +35,10 @@ English · [Hrvatski](README.hr.md)
 </tr>
 </table>
 
+## New in 1.3
+
+A new interface built around a wiring diagram, **Find a socket**, a **floor plan**, notes on a 24-hour history, a **router check**, a mini window and more settings. [Full list](docs/releases/v1.3.0.md) · [changelog](CHANGELOG.md)
+
 ## Why
 
 tpPLC regularly fails to see adapters that are plugged in and working, gets stuck after a few scans, and needs a restart to recover. Powerline Tool does the same core job in a simpler way:
@@ -97,12 +101,14 @@ Everything below was tested by **one person on one PC**. Treat anything not in t
 | TX / RX link speeds | ✅ matched tpPLC within the normal fluctuation (about 210 in tpPLC vs 212 and 223 in this tool, read at different moments) |
 | The interface of 1.2 running in WebView2 against the real adapters: local adapter, firmware, names imported from version 1.0, and the "only the local adapter answers" state | ✅ |
 | Concurrent scanners (two instances of the scanner at once) | ✅ no interference |
-| The classic window (`--classic`) | ✅ live scan in 1.1; since then only started in `--demo` mode |
+| The classic window (`--classic`) | ✅ live scan in 1.1; the classic window since then only started in `--demo` mode |
 
 | Tested only with fake data (`--demo`), in a browser with demo data, or in unit tests | |
 |---|---|
-| The interface of 1.3: wiring diagram, find a socket, floor plan, history and notes, settings, mini window | demo data, in a browser and in the real window. **Not yet run against real adapters**: no cable was connected when it was built |
-| Router check | run on a real network, but over Wi-Fi (which it noticed and said so) |
+| The interface of 1.3: wiring diagram, find a socket, floor plan, history and notes, settings, mini window | demo data, in a browser and in the real window |
+| 1.3 on a real TL-PA7017 pair: scanning, both speeds, adapter names, the Adapters page | ✅ |
+| Find a socket while moving a real adapter | not tested |
+| Router check | run on a real network, over the cable and over Wi-Fi (which it noticed and said so) |
 | The "link down" view (a partner the local adapter lists with 0/0 that never answers) | simulated in a browser; on the real network the adapter showed this for a short while, before the view existed |
 | A two-adapter network drawn by the **new** interface from live data | the live two-adapter reading was verified headless; at the moment the new window was run, the remote adapter did not answer |
 | Device memory, retry, change detection, history store, settings file, CSV format, JSON state | unit tests (99, together with alerts, quiet hours, notebook and thinning of long histories), using frames and values modelled on the capture, not live traffic |

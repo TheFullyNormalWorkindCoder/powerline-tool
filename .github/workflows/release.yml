@@ -35,6 +35,20 @@ jobs:
           "$h  Powerline-Tool-win-x64.exe" | Out-File -Encoding ascii Powerline-Tool-win-x64.exe.sha256
           "sha=$h" >> $env:GITHUB_OUTPUT
 
+      # "What's new" comes from docs/releases/<tag>.md, when there is one.
+      - name: Release notes
+        run: |
+          $f = "docs/releases/${{ github.ref_name }}.md"
+          $new = if (Test-Path $f) { (Get-Content $f -Raw -Encoding utf8) + "`n---`n" } else { "" }
+          $about = @(
+            'Windows 10/11, x64. Needs [Npcap](https://npcap.com). .NET is bundled.'
+            ''
+            'Tested on TP-Link TL-PA7017 (Broadcom). Qualcomm-based adapters are implemented but untested.'
+            ''
+            '**SHA-256:** `${{ steps.hash.outputs.sha }}`'
+          ) -join "`n"
+          Set-Content release-notes.md ($new + $about) -Encoding utf8
+
       - uses: softprops/action-gh-release@v2
         with:
           name: Powerline Tool ${{ github.ref_name }}
@@ -42,9 +56,4 @@ jobs:
             Powerline-Tool-win-x64.exe
             Powerline-Tool-win-x64.exe.sha256
           generate_release_notes: true
-          body: |
-            Windows 10/11, x64. Needs [Npcap](https://npcap.com). .NET is bundled.
-
-            Tested on TP-Link TL-PA7017 (Broadcom). Qualcomm-based adapters are implemented but untested.
-
-            **SHA-256:** `${{ steps.hash.outputs.sha }}`
+          body_path: release-notes.md

@@ -35,6 +35,10 @@ Pronađi powerline adaptere, prati pravu brzinu svake veze i dobij obavijest kad
 </tr>
 </table>
 
+## Novo u 1.3
+
+Novo sučelje sa shemom žica, **Nađi utičnicu**, **tlocrt**, bilješke na povijesti od 24 sata, **provjera routera**, mali prozor i više postavki. [Cijeli popis](docs/releases/v1.3.0.md) · [popis promjena](CHANGELOG.md)
+
 ## Zašto
 
 tpPLC često ne vidi adaptere koji rade, zaglavi nakon nekoliko skeniranja i treba ga ponovno pokrenuti. Powerline Tool radi isti osnovni posao jednostavnije:
@@ -97,12 +101,14 @@ Sve niže testirala je **jedna osoba na jednom računalu**. Sve što nije u prvo
 | TX / RX brzine veze | ✅ poklapaju se s tpPLC-om unutar uobičajenih oscilacija (oko 210 u tpPLC-u prema 212 i 223 u ovom alatu, čitano u različitim trenucima) |
 | Sučelje verzije 1.2 u WebView2 na pravim adapterima: lokalni adapter, firmware, imena prenesena iz verzije 1.0 i stanje "odgovara samo lokalni adapter" | ✅ |
 | Istovremeni skeneri (dvije instance skenera odjednom) | ✅ bez međusobnog smetanja |
-| Klasični prozor (`--classic`) | ✅ stvarno skeniranje u 1.1; otad samo pokrenut u `--demo` načinu |
+| Klasični prozor (`--classic`) | ✅ stvarno skeniranje u 1.1; klasični prozor otad samo pokrenut u `--demo` načinu |
 
 | Testirano samo s izmišljenim podacima (`--demo`), u pregledniku s demo podacima ili jediničnim testovima | |
 |---|---|
-| Sučelje verzije 1.3: shema žica, traženje utičnice, tlocrt, povijest i bilješke, postavke, mali prozor | demo podaci, u pregledniku i u pravom prozoru. **Još nije pokrenuto na pravim adapterima**: kabel nije bio spojen dok je nastajalo |
-| Provjera routera | pokrenuta na pravoj mreži, ali preko Wi-Fi-ja (što je i sama primijetila i javila) |
+| Sučelje verzije 1.3: shema žica, traženje utičnice, tlocrt, povijest i bilješke, postavke, mali prozor | demo podaci, u pregledniku i u pravom prozoru |
+| 1.3 na pravom paru TL-PA7017: skeniranje, obje brzine, imena adaptera, stranica Adapteri | ✅ |
+| Nađi utičnicu uz seljenje pravog adaptera | nije testirano |
+| Provjera routera | pokrenuta na pravoj mreži, preko kabela i preko Wi-Fi-ja (što je sama primijetila i javila) |
 | Pogled "veza nedostupna" (partner koji lokalni adapter navodi s 0/0 i ne odgovara) | simulirano u pregledniku; na pravoj mreži adapter je to nakratko pokazao, prije nego što je pogled postojao |
 | Mreža s dva adaptera nacrtana **novim** sučeljem iz živih podataka | živo čitanje dvaju adaptera provjereno je bez sučelja; u trenutku kad je novi prozor pokrenut, udaljeni adapter nije odgovarao |
 | Memorija uređaja, ponovni pokušaj, otkrivanje promjena, pohrana povijesti, datoteka postavki, CSV format, JSON stanje | jedinični testovi (99, zajedno s upozorenjima, tihim satima, bilježnicom i sažimanjem duge povijesti) s okvirima i vrijednostima po uzoru na snimku, ne uživo |
