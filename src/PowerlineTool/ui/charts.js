@@ -1,117 +1,110 @@
-/* Small SVG chart helpers. No dependencies. */
+/* Drawing helpers: the socket symbol, a small line, and the history chart. No dependencies. */
 window.Charts = (() => {
-  const NS = "http://www.w3.org/2000/svg";
+  "use strict";
 
-  /** "Nice" top value and tick step for a 0..max axis. */
+  /**
+   * A wall socket seen from the front. The adapter at this computer has its holes in wire colours; a missing one is only an outline.
+   * kind: "here" | "ok" | "off"
+   */
+  function socket(kind, size, inner) {
+    const off = kind === "off", hole = c => off ? "none" : c;
+    const edge = off ? 'stroke="var(--edge)" stroke-dasharray="4 4"' : 'stroke="var(--edge)"';
+    const g = `<rect x="2" y="2" width="60" height="60" rx="9" fill="var(--plate)" ${edge} stroke-width="2"/>
+      <circle cx="32" cy="32" r="21.5" fill="${off ? "none" : "var(--sunk)"}" ${edge} stroke-width="2"/>
+      ${off ? "" : `<rect x="29" y="9" width="6" height="8" rx="1.5" fill="${kind === "here" ? "var(--earth-g)" : "var(--edge)"}"/><rect x="29" y="47" width="6" height="8" rx="1.5" fill="${kind === "here" ? "var(--earth-g)" : "var(--edge)"}"/>`}
+      <circle cx="23" cy="32" r="4.2" fill="${hole(kind === "here" ? "var(--rx)" : "var(--ink)")}" ${off ? edge + ' stroke-width="1.5"' : ""}/>
+      <circle cx="41" cy="32" r="4.2" fill="${hole(kind === "here" ? "var(--tx)" : "var(--ink)")}" ${off ? edge + ' stroke-width="1.5"' : ""}/>`;
+    return inner ? g : `<svg class="socket" viewBox="0 0 64 64" style="width:${size / 16}rem;height:${size / 16}rem" aria-hidden="true">${g}</svg>`;
+  }
+
+  /** Round top value and step for a 0..max axis. */
   function scale(max) {
-    const step = max <= 120 ? 25 : max <= 300 ? 50 : max <= 600 ? 100 : 200;
-    const top = Math.max(step * 2, Math.ceil(max * 1.1 / step) * step);
-    return { step, top };
-  }
-
-  /** Smooth path through points using a monotone-ish cubic curve. */
-  function smooth(pts) {
-    if (pts.length < 2) return "";
-    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-      const cx = (x0 + x1) / 2;
-      d += ` C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
-    }
-    return d;
-  }
-
-  /** Tiny line for a link row. values: array of numbers. */
-  function spark(values, w = 84, h = 30, color = "var(--a1)") {
-    if (!values || values.length < 2) return `<svg class="spark" viewBox="0 0 ${w} ${h}"><line x1="0" y1="${h - 3}" x2="${w}" y2="${h - 3}" stroke="var(--track)" stroke-width="2" stroke-dasharray="3 4"/></svg>`;
-    const max = Math.max(...values), min = Math.min(...values);
-    const lo = Math.max(0, min - (max - min) * 0.3), hi = max + (max - min) * 0.3 + 1;
-    const pts = values.map((v, i) => [3 + i * (w - 6) / (values.length - 1), h - 3 - (v - lo) / (hi - lo) * (h - 6)]);
-    const line = smooth(pts);
-    const area = `${line} L${pts[pts.length - 1][0]},${h} L${pts[0][0]},${h} Z`;
-    const id = "sg" + Math.random().toString(36).slice(2, 8);
-    const last = pts[pts.length - 1];
-    return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true">
-      <defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-      <path d="${area}" fill="url(#${id})"/><path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="${last[0]}" cy="${last[1]}" r="2.6" fill="${color}"/></svg>`;
+    const raw = Math.max(max, 1) / 6, pow = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map(n => n * pow).find(s => s >= raw);
+    return { step, top: Math.ceil(max / step) * step };
   }
 
   /**
-   * Main history chart. samples: [[tsMs, tx, rx], ...]. Returns {html, attach(container)} where attach wires up the hover tooltip.
+   * A gap in time (computer asleep, app closed) must not look like a measurement. Splits points where the pause is much
+   * longer than the pauses next to it.
    */
-  function history(samples, opts) {
-    const W = 1000, H = 360, L = 52, R = 16, T = 14, B = 30;
-    const pw = W - L - R, ph = H - T - B;
-    const t0 = samples[0][0], t1 = samples[samples.length - 1][0], span = Math.max(1, t1 - t0);
-    const max = Math.max(...samples.map(s => Math.max(s[1], s[2])));
-    const { step, top } = scale(max);
-    const X = t => L + (t - t0) / span * pw;
-    const Y = v => T + ph - v / top * ph;
-    const tx = samples.map(s => [X(s[0]), Y(s[1])]);
-    const rx = samples.map(s => [X(s[0]), Y(s[2])]);
+  function runs(points) {
+    const out = [[]];
+    points.forEach((p, i) => {
+      if (i) {
+        const dt = p.t - points[i - 1].t;
+        const before = i > 1 ? points[i - 1].t - points[i - 2].t : 0, after = i < points.length - 1 ? points[i + 1].t - p.t : 0;
+        if (dt > 90000 && dt > 4 * Math.max(before, after)) out.push([]);
+      }
+      out[out.length - 1].push(p);
+    });
+    return out;
+  }
+  const path = (pts, X, y) => pts.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + "," + y(p).toFixed(1)).join("");
+
+  function spark(values, w, h) {
+    if (values.length < 2) return "";
+    const lo = Math.min(...values), hi = Math.max(...values), pad = Math.max(4, (hi - lo) * .15), span = hi - lo + 2 * pad;
+    const at = (v, i) => [2 + i * (w - 6) / (values.length - 1), h - 2 - (v - lo + pad) / span * (h - 4)];
+    const pts = values.map(at), last = pts[pts.length - 1];
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="M${pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L")}" fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.5" fill="var(--ink)"/></svg>`;
+  }
+
+  /**
+   * History chart, drawn at the real size of its container so text is never stretched.
+   * points: [{t, tx, rx, txMin, rxMin, txMax, rxMax}], opts: {axis, warn, from, to, notes:[{n, t, text}], fmt(v), unit, names:[tx, rx], lang}
+   */
+  function history(el, points, opts) {
+    const W = Math.max(320, el.clientWidth), H = Math.max(160, el.clientHeight), L = 44, R = 12, T = 22, B = 26;
+    const pw = W - L - R, ph = H - T - B, t0 = opts.from, span = Math.max(1, opts.to - opts.from);
+    const { step, top } = opts.axis(Math.max(...points.map(p => Math.max(p.txMax, p.rxMax)), opts.warn * 1.2) * 1.05);
+    const X = t => L + (t - t0) / span * pw, Y = v => T + ph - v / top * ph;
+    const day = span > 20 * 3600e3;
+    const clock = (t, sec) => new Date(t).toLocaleTimeString(opts.lang, { hour: "2-digit", minute: "2-digit", ...(sec ? { second: "2-digit" } : {}) });
+
     let grid = "";
-    for (let v = 0; v <= top; v += step) {
-      grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 10}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    const every = ph / (top / step) < 26 ? 2 : 1;
+    for (let v = 0, i = 0; v <= top; v += step, i++)
+      if (i % every === 0) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 9}" y="${Y(v) + 4}" text-anchor="end">${opts.fmt(v)}</text>`;
+    const n = W < 560 ? 3 : 5;
+    for (let i = 0; i < n; i++) {
+      const t = t0 + span * i / (n - 1);
+      grid += `<text x="${X(t)}" y="${H - 5}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${clock(t, span < 600e3)}</text>`;
     }
-    const fmt = ts => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const ticks = [0, .25, .5, .75, 1].map(f => `<text x="${L + f * pw}" y="${H - 8}" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}">${fmt(t0 + f * span)}</text>`).join("");
-    const txLine = smooth(tx), rxLine = smooth(rx);
-    const txArea = `${txLine} L${tx[tx.length - 1][0]},${T + ph} L${tx[0][0]},${T + ph} Z`;
-    const rxArea = `${rxLine} L${rx[rx.length - 1][0]},${T + ph} L${rx[0][0]},${T + ph} Z`;
-    const warn = opts.warn > 0 && opts.warn < top
-      ? `<line x1="${L}" x2="${W - R}" y1="${Y(opts.warn)}" y2="${Y(opts.warn)}" stroke="var(--poor)" stroke-width="1.4" stroke-dasharray="6 6" opacity=".8"/>` : "";
-    const html = `
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart-axis" role="img" aria-label="${opts.label}">
-        <defs>
-          <linearGradient id="gTx" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--a1)" stop-opacity=".42"/><stop offset="1" stop-color="var(--a1)" stop-opacity="0"/></linearGradient>
-          <linearGradient id="gRx" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--rx)" stop-opacity=".30"/><stop offset="1" stop-color="var(--rx)" stop-opacity="0"/></linearGradient>
-        </defs>
-        ${grid}${ticks}${warn}
-        <path d="${rxArea}" fill="url(#gRx)"/><path d="${txArea}" fill="url(#gTx)"/>
-        <path d="${rxLine}" fill="none" stroke="var(--rx)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-        <path d="${txLine}" fill="none" stroke="var(--a1)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-        <g class="cross" style="display:none"><line y1="${T}" y2="${T + ph}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 4"/>
-          <circle class="dtx" r="5" fill="var(--a1)" stroke="var(--card)" stroke-width="2.5"/><circle class="drx" r="5" fill="var(--rx)" stroke="var(--card)" stroke-width="2.5"/></g>
-        <rect class="hit" x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/>
-      </svg>
-      <div class="chart-tip"></div>`;
+    const parts = runs(points);
+    const band = (lo, hi, c) => parts.filter(r => r.length > 1 && r.some(p => p[hi] > p[lo])).map(r =>
+      `<path d="${path(r, X, p => Y(p[hi]))}${[...r].reverse().map(p => "L" + X(p.t).toFixed(1) + "," + Y(p[lo]).toFixed(1)).join("")}Z" fill="${c}" opacity=".16"/>`).join("");
+    const line = (k, c) => parts.map(r => r.length === 1 ? `<circle cx="${X(r[0].t)}" cy="${Y(r[0][k])}" r="2.5" fill="${c}"/>`
+      : `<path d="${path(r, X, p => Y(p[k]))}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join("");
+    const warn = opts.warn > 0 && opts.warn < top ? `<line x1="${L}" x2="${W - R}" y1="${Y(opts.warn)}" y2="${Y(opts.warn)}" stroke="var(--bad)" stroke-width="1.25" stroke-dasharray="5 4"/>` : "";
+    let edge = W;   // from right to left, so numbers of notes that are close together move aside instead of covering each other
+    const flags = [...opts.notes].reverse().map(f => {
+      const x = X(f.t), w = 10 + String(f.n).length * 7, at = Math.min(x, edge - w);
+      edge = at - 2;
+      return `<g class="flag"><line x1="${x}" x2="${x}" y1="${T - 4}" y2="${T + ph}" stroke="var(--accent)"/><rect x="${at}" y="${T - 20}" width="${w}" height="17" rx="2" fill="var(--accent)"/><text x="${at + w / 2}" y="${T - 7}" text-anchor="middle">${f.n}</text></g>`;
+    }).join("");
 
-    function attach(host) {
-      const svg = host.querySelector("svg"), hit = svg.querySelector(".hit"), cross = svg.querySelector(".cross");
-      const tip = host.querySelector(".chart-tip"), dtx = svg.querySelector(".dtx"), drx = svg.querySelector(".drx"), vline = cross.querySelector("line");
-      hit.addEventListener("mousemove", ev => {
-        const r = svg.getBoundingClientRect();
-        const sx = (ev.clientX - r.left) / r.width * W;
-        const t = t0 + Math.min(1, Math.max(0, (sx - L) / pw)) * span;
-        let best = 0;
-        for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i][0] - t) < Math.abs(samples[best][0] - t)) best = i;
-        const s = samples[best], x = X(s[0]);
-        cross.style.display = "";
-        vline.setAttribute("x1", x); vline.setAttribute("x2", x);
-        dtx.setAttribute("cx", x); dtx.setAttribute("cy", Y(s[1])); drx.setAttribute("cx", x); drx.setAttribute("cy", Y(s[2]));
-        tip.innerHTML = `<div class="t">${new Date(s[0]).toLocaleTimeString()}</div>
-          <div class="r"><span><i style="background:var(--a1)"></i>TX</span><span>${s[1]} Mbps</span></div>
-          <div class="r"><span><i style="background:var(--rx)"></i>RX</span><span>${s[2]} Mbps</span></div>`;
-        const hr = host.getBoundingClientRect();
-        let left = ev.clientX - hr.left + 16;
-        if (left + 170 > hr.width) left = ev.clientX - hr.left - 176;
-        tip.style.left = left + "px"; tip.style.top = Math.max(8, ev.clientY - hr.top - 40) + "px"; tip.style.opacity = 1;
-      });
-      hit.addEventListener("mouseleave", () => { cross.style.display = "none"; tip.style.opacity = 0; });
-    }
-    return { html, attach };
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${opts.label}">${grid}${band("rxMin", "rxMax", "var(--rx)")}${band("txMin", "txMax", "var(--tx)")}${warn}${line("rx", "var(--rx)")}${line("tx", "var(--tx)")}${flags}
+      <g class="cross" visibility="hidden"><line y1="${T}" y2="${T + ph}" stroke="var(--ink)"/><circle class="a" r="4.5" fill="var(--tx)" stroke="var(--plate)" stroke-width="2"/><circle class="b" r="4.5" fill="var(--rx)" stroke="var(--plate)" stroke-width="2"/></g>
+      <rect class="hit" x="${L}" y="0" width="${pw}" height="${T + ph}" fill="transparent"/></svg><div class="tip"></div>`;
+
+    const hit = el.querySelector(".hit"), cross = el.querySelector(".cross"), tip = el.querySelector(".tip");
+    const set = (node, attrs) => Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+    hit.addEventListener("pointermove", ev => {
+      const box = el.getBoundingClientRect(), t = t0 + (ev.clientX - box.left - L) / pw * span;
+      const p = points.reduce((best, q) => Math.abs(q.t - t) < Math.abs(best.t - t) ? q : best);
+      const x = X(p.t);
+      cross.setAttribute("visibility", "visible");
+      set(cross.querySelector("line"), { x1: x, x2: x });
+      set(cross.querySelector(".a"), { cx: x, cy: Y(p.tx) }); set(cross.querySelector(".b"), { cx: x, cy: Y(p.rx) });
+      const date = day ? new Date(p.t).toLocaleDateString(opts.lang, { weekday: "short" }) + " " : "";
+      const val = (c, name, v) => `<div><span><i style="--c:var(--${c})"></i>${name}</span><b class="num">${opts.fmt(v)} ${opts.unit}</b></div>`;
+      tip.innerHTML = `<div class="soft">${date}${clock(p.t, true)}</div>${val("tx", opts.names[0], p.tx)}${val("rx", opts.names[1], p.rx)}`;
+      const left = x + 14 + tip.offsetWidth > W ? x - 14 - tip.offsetWidth : x + 14;
+      tip.style.transform = `translate(${left}px, ${T + 6}px)`; tip.style.opacity = 1;
+    });
+    hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.style.opacity = 0; });
   }
 
-  /** Circular gauge: fraction 0..1. */
-  function gauge(fraction, centerHtml) {
-    const r = 64, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, fraction));
-    return `<div class="gauge"><svg viewBox="0 0 150 150">
-      <defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs>
-      <circle class="track" cx="75" cy="75" r="${r}"/>
-      <circle class="val" cx="75" cy="75" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-target="${c * (1 - f)}"/>
-    </svg><div class="center">${centerHtml}</div></div>`;
-  }
-
-  return { scale, smooth, spark, history, gauge, NS };
+  return { socket, scale, runs, spark, history };
 })();

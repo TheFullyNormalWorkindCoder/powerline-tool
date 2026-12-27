@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-accent="teal">
+<html lang="en" data-theme="light" data-accent="graphite">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,21 +7,21 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div id="app">
-    <aside class="rail" id="rail" aria-label="Main navigation"></aside>
-    <main class="main">
-      <header class="top" id="top"></header>
-      <div id="banners"></div>
-      <section id="page" tabindex="-1"></section>
-    </main>
-  </div>
+  <header class="bar" id="bar"></header>
+  <div class="earth" id="earth" aria-hidden="true"></div>
+  <main id="main">
+    <div id="banners"></div>
+    <div id="page" tabindex="-1"></div>
+  </main>
+  <section id="activity" class="activity" hidden></section>
+  <footer class="status" id="status"></footer>
 
-  <div id="toasts" aria-live="polite"></div>
-  <div id="drawer" class="drawer" aria-label="Activity log"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
   <div id="overlay" class="overlay" hidden></div>
 
   <script src="i18n.js"></script>
   <script src="charts.js"></script>
+  <script src="demo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

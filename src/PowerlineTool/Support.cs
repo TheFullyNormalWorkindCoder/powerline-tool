@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 namespace PowerlineTool;
 
-/// <summary>Command-line switches: --demo --lang=en|hr --theme=light|dark --page=devices|map|history|settings|about --minimized --classic</summary>
+/// <summary>Command-line switches: --demo --lang=en|hr --theme=light|dark --page=devices|finder|map|history|settings|about --minimized --classic</summary>
 record Options(bool Demo, string Lang, string Theme, string Page, bool Minimized, bool Classic = false, string Shot = null, bool DevTools = false, string Accent = null)
 {
     public static Options Parse(string[] args)

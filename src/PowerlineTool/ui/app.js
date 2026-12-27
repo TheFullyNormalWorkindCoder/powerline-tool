@@ -1,815 +1,724 @@
-/* Powerline Tool UI. Talks to the C# host through window.chrome.webview; falls back to demo data in a normal browser. */
+/* Powerline Tool interface. Talks to the C# host through window.chrome.webview; in an ordinary browser demo.js plays the host. */
 (() => {
   "use strict";
 
   const host = window.chrome && window.chrome.webview;
-  const MOCK = !host;
   const params = new URLSearchParams(location.search);
-
   const $ = (s, e = document) => e.querySelector(s);
   const $$ = (s, e = document) => [...e.querySelectorAll(s)];
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const REPO = "https://github.com/TheFullyNormalWorkindCoder/powerline-tool";
+  const PAGES = ["devices", "finder", "map", "history", "settings"];
 
   // ---------------------------------------------------------------- state
-  let S = null;                  // last state from the host
+  let S = null;                       // latest state from the host
   let page = params.get("page") || "devices";
-  let histLink = null, histRange = "5m";
-  let drawerOpen = false;
+  const open = new Set();             // adapters whose details are unfolded
+  let renaming = null, sort = "default";
+  let histKey = null, histRange = "30m";
+  let router = null, routerBusy = false;
+  let activityOpen = false, asking = null;   // asking: the button waiting for its second click
   const logLines = [];
-  const prevVals = new Map();    // "mac|peer|tx" -> number, so bars and numbers animate from the old value
-  const openCards = new Set();
-  let seenEventTs = null;
-  let pageSig = null, pendingRender = false;
-  let devSort = "default";       // default | name | speed
-  let palSel = 0, palQuery = "";
+  let lastEvent = null, waiting = false, pointerDown = false;
+  const widths = new Map();           // bar key -> last width, so bars grow from where they were
 
-  // ---------------------------------------------------------------- i18n
+  const send = (() => {
+    const demo = host ? null : window.Demo(params, m => receive(m));
+    return (cmd, data = {}) => host ? host.postMessage({ cmd, ...data }) : demo(cmd, data);
+  })();
+
+  // ---------------------------------------------------------------- words and numbers
   function lang() {
-    const l = (S && S.settings && S.settings.language) || params.get("lang") || "auto";
-    if (l === "en" || l === "hr") return l;
-    return (navigator.language || "en").toLowerCase().startsWith("hr") ? "hr" : "en";
+    const l = (S && S.settings.language) || params.get("lang") || "auto";
+    return l === "en" || l === "hr" ? l : (navigator.language || "en").toLowerCase().startsWith("hr") ? "hr" : "en";
   }
   function t(key, ...a) {
-    let s = (I18N[lang()][key] ?? I18N.en[key] ?? key);
-    a.forEach((v, i) => { s = s.split("{" + i + "}").join(v); });
-    return s;
+    const s = I18N[lang()][key] ?? I18N.en[key] ?? key;
+    return s.replace(/\{(\d)\}/g, (m, i) => a[i] ?? m);
   }
-
-  // ---------------------------------------------------------------- icons
-  const P = {
-    devices: '<path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
-    map: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8.3 10.9l7.4-3.7M8.3 13.1l7.4 3.7"/>',
-    history: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
-    settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
-    refresh: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
-    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
-    pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
-    download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
-    list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
-    alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4.5M12 17.5h.01"/>',
-    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-    chart: '<path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-7"/>',
-    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-    moon: '<path d="M21 13.5A8.5 8.5 0 1 1 10.5 3a7 7 0 0 0 10.5 10.5z"/>',
-    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
-    pause: '<path d="M8 5v14M16 5v14"/>',
-    play: '<path d="M7 4l13 8-13 8z"/>',
-    pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
-    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
-    sort: '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>',
-    down: '<path d="M6 9l6 6 6-6"/>',
-    up: '<path d="M6 15l6-6 6 6"/>',
-    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
-    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
-    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
-    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-  };
-  const icon = (n, size) => `<svg viewBox="0 0 24 24" ${size ? `width="${size}" height="${size}"` : ""} aria-hidden="true">${P[n] || ""}</svg>`;
-
-  const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs>
-    <rect width="64" height="64" rx="16" fill="url(#lg)"/><path d="M19 32c4-12 7-12 13 0s9 12 13 0" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
-    <circle cx="13" cy="32" r="6.5" fill="#fff"/><circle cx="13" cy="32" r="2.8" fill="var(--a1)"/><circle cx="51" cy="32" r="6.5" fill="#fff"/><circle cx="51" cy="32" r="2.8" fill="var(--a1)"/></svg>`;
-
-  // ---------------------------------------------------------------- helpers
-  const qOf = v => v >= 200 ? "excellent" : v >= 100 ? "good" : v >= 50 ? "fair" : "poor";
-  const pct = v => Math.max(3, Math.min(100, v / 450 * 100));
-  const nameOf = mac => {
-    if (!S) return shortName(mac);
+  const mbs = () => S.settings.unit === "mbs";
+  const unit = () => mbs() ? "MB/s" : "Mbps";
+  /** A rate in the chosen unit. Rates are always kept in Mbps. */
+  const num = v => mbs() ? (v / 8).toLocaleString(lang(), { maximumFractionDigits: v < 80 ? 1 : 0 }) : String(Math.round(v));
+  /** An axis up to max Mbps whose steps are round numbers in the chosen unit. */
+  const axisTo = max => { const k = mbs() ? 8 : 1, { step, top } = Charts.scale(max / k); return { step: step * k, top: top * k }; };
+  const speed = v => num(v) + " " + unit();
+  const quality = v => v >= 200 ? "excellent" : v >= 100 ? "good" : v >= 50 ? "fair" : "poor";
+  const macText = m => S.settings.hideMacs ? m.slice(0, 8) + ":··:··:··" : m;
+  const defaultName = mac => "Device_" + mac.split(":").slice(-2).join("").toLowerCase();
+  function nameOf(mac) {
     const d = S.devices.find(x => x.mac === mac);
     if (d) return d.name;
-    for (const x of S.devices) { const l = x.links.find(l => l.peer === mac); if (l && l.peerName) return l.peerName; }
-    return shortName(mac);
-  };
-  const shortName = mac => { const p = mac.split(":"); return "Device_" + (p[p.length - 2] + p[p.length - 1]).toLowerCase(); };
-
-  function ago(ts) {
-    if (!ts) return "–";
-    const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
-    if (s < 4) return t("time.now");
-    if (s < 60) return t("time.s", s);
-    if (s < 3600) return t("time.m", Math.floor(s / 60));
-    return t("time.h", Math.floor(s / 3600));
+    for (const x of S.devices) for (const l of x.links) if (l.peer === mac && l.peerName) return l.peerName;
+    return defaultName(mac);
   }
+  function ago(ts) {
+    if (!ts) return t("dev.never");
+    const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    return s < 3 ? t("time.now") : s < 60 ? t("time.s", s) : s < 3600 ? t("time.m", Math.floor(s / 60)) : s < 172800 ? t("time.h", Math.floor(s / 3600)) : t("time.d", Math.floor(s / 86400));
+  }
+  const agoTag = ts => `<span data-ago="${ts || 0}"></span>`;
 
-  /** Unique physical links, with the rates as the first reporting end sees them. */
-  /** An adapter reports 0/0 for a partner it lists but cannot reach: that is "no link", not "slow". */
-  const isDown = l => l.tx === 0 && l.rx === 0;
+  // ---------------------------------------------------------------- icons
+  const ICONS = {
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/>', pause: '<path d="M8.5 5v14M15.5 5v14"/>', play: '<path d="M7 4.5l12 7.5-12 7.5z"/>',
+    alert: '<path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v5M12 17.8v.01"/>', check: '<path d="M5 12.5l4.5 4.5L19 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    mini: '<path d="M3 5h18v14H3z"/><path d="M12 12h9v7h-9z" fill="currentColor"/>',
+  };
+  const icon = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+  const act = (name, data = {}) => `data-act="${name}"` + Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
+  const button = (name, label, data, cls = "") => `<button type="button" class="btn ${cls}" ${act(name, data)}>${esc(label)}</button>`;
+  /** A button that destroys something asks once more, in place. */
+  const careful = (name, label, question) => `<button type="button" class="btn ${asking === name ? "ask" : ""}" ${act(name, { careful: 1 })}>${esc(asking === name ? question : label)}</button>`;
 
-  function linkPairs(devices) {
+  // ---------------------------------------------------------------- the network
+  const isDown = l => l.tx === 0 && l.rx === 0;   // an adapter reports 0/0 for a partner it lists but cannot reach
+  const pairKey = (a, b) => a < b ? a + "|" + b : b + "|" + a;
+
+  /** Every link once, seen from this computer's side: a is the nearer end, tx goes from a to b. */
+  function links() {
     const map = new Map();
-    for (const d of devices) for (const l of d.links) {
-      const key = d.mac < l.peer ? d.mac + "|" + l.peer : l.peer + "|" + d.mac;
-      const rec = { a: d.mac, b: l.peer, tx: l.tx, rx: l.rx, min: Math.min(l.tx, l.rx), avg: (l.tx + l.rx) / 2, down: isDown(l) };
-      const have = map.get(key);
-      if (!have || (have.down && !rec.down)) map.set(key, rec);   // prefer a live reading over a dead one
+    for (const d of S.devices) for (const l of d.links) {
+      const key = pairKey(d.mac, l.peer), have = map.get(key);
+      const rec = { key, a: d.mac, b: l.peer, tx: l.tx, rx: l.rx, min: Math.min(l.tx, l.rx), down: isDown(l), old: d.stale || d.linksStale };
+      if (!have) map.set(key, rec);
+      else if (have.down && !rec.down) map.set(key, { ...rec, a: have.a, b: have.b, tx: l.rx, rx: l.tx });
     }
     return [...map.values()];
   }
+  const local = () => S.devices.find(d => d.local) || S.devices[0];
+  const device = mac => S.devices.find(d => d.mac === mac);
+  /** What to call a link in a sentence: the far adapter if this computer is one end, otherwise both. */
+  const linkName = l => l.a === (local() || {}).mac ? nameOf(l.b) : nameOf(l.a) + " – " + nameOf(l.b);
 
-  /** Real adapters plus placeholders for partners the local adapter lists but that never answered. */
-  function viewDevices() {
-    const known = new Set(S.devices.map(d => d.mac)), seen = new Set(), ghosts = [];
-    for (const d of S.devices) for (const l of d.links) {
-      if (known.has(l.peer) || seen.has(l.peer)) continue;
-      seen.add(l.peer);
-      ghosts.push({ mac: l.peer, name: l.peerName || shortName(l.peer), local: false, role: "", firmware: "", nid: "", tei: 0, nic: "", stale: false, ghost: true, missed: 0, linksStale: false, lastSeen: 0, links: [] });
-    }
-    return S.devices.concat(ghosts);
+  function verdict() {
+    const all = links();
+    if (!all.length) return { kind: "alone" };
+    const down = all.find(l => l.down), up = all.filter(l => !l.down);
+    if (down) return { kind: "down", link: down };
+    const worst = up.reduce((m, l) => l.min < m.min ? l : m);
+    return { kind: worst.min >= 100 ? "good" : worst.min >= 50 ? "fair" : "poor", link: worst };
   }
 
-  function summary() {
-    const devices = viewDevices(), pairs = linkPairs(S.devices), up = pairs.filter(p => !p.down), down = pairs.length - up.length;
-    const base = { devices: devices.length, links: pairs.length, down };
-    if (!pairs.length) return { ...base, avg: 0, weakest: null, fastest: null, health: devices.length ? "alone" : "none" };
-    if (!up.length) return { ...base, avg: 0, weakest: null, fastest: null, health: "down" };
-    const weakest = up.reduce((m, p) => p.min < m.min ? p : m);
-    const fastest = up.reduce((m, p) => p.min > m.min ? p : m);
-    const avg = up.reduce((s, p) => s + p.avg, 0) / up.length;
-    const health = down ? "down" : weakest.min >= 100 ? "good" : weakest.min >= 50 ? "fair" : "poor";
-    return { ...base, avg, weakest, fastest, health };
+  /** History of a link as seen from a: thinned slices and single scans in one shape. */
+  function series(a, b) {
+    const swap = a > b;
+    return (S.history[pairKey(a, b)] || []).map(r => {
+      const [t, x, y, xl = x, yl = y, xh = x, yh = y, n = 1, down = (x === 0 && y === 0) ? 1 : 0] = r;
+      return swap ? { t, tx: y, rx: x, txMin: yl, rxMin: xl, txMax: yh, rxMax: xh, n, down } : { t, tx: x, rx: y, txMin: xl, rxMin: yl, txMax: xh, rxMax: yh, n, down };
+    });
   }
 
-  function send(cmd, payload) {
-    if (host) host.postMessage(Object.assign({ cmd }, payload || {}));
-    else Mock.handle(cmd, payload || {});
-  }
-
-  // ---------------------------------------------------------------- toasts / feed
-  function toast(kind, title, text) {
-    const el = document.createElement("div");
-    el.className = "toast " + kind;
-    el.innerHTML = `${icon(kind === "good" ? "check" : kind === "bad" ? "alert" : kind === "warn" ? "alert" : "info")}<div><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ""}</div>`;
-    $("#toasts").appendChild(el);
-    setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 320); }, 5200);
-  }
-
-  function eventText(e) {
-    const n = m => nameOf(m);
-    switch (e.kind) {
-      case "DeviceAppeared": return t("ev.appeared", n(e.mac));
-      case "DeviceLost": return t("ev.lost", n(e.mac));
-      case "LinkLow": return t("ev.low", n(e.mac), n(e.peer), e.mbps);
-      default: return t("ev.recovered", n(e.mac), n(e.peer), e.mbps);
-    }
-  }
-  const eventTone = e => (e.kind === "DeviceLost" || e.kind === "LinkLow") ? "bad" : "good";
-
-  // ---------------------------------------------------------------- theme
-  function applyLook() {
-    const s = S ? S.settings : {};
-    const th = params.get("theme") || s.theme || "system";
-    const dark = th === "dark" || (th === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    const root = document.documentElement;
-    root.dataset.theme = dark ? "dark" : "light";
-    root.dataset.accent = params.get("accent") || s.accent || "teal";
-    root.lang = lang();
-    document.body.classList.toggle("reduce-motion", !!s.reduceMotion);
-  }
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyLook);
-
-  // ---------------------------------------------------------------- shell
-  const NAV = [["devices", "nav.devices"], ["map", "nav.map"], ["history", "nav.history"], ["settings", "nav.settings"]];
-  const themeIcon = () => { const th = S && S.settings.theme; return th === "light" ? "sun" : th === "dark" ? "moon" : "monitor"; };
-  const nextTheme = () => ({ system: "light", light: "dark", dark: "system" }[(S && S.settings.theme) || "system"]);
-
-  function renderRail() {
-    const warn = S && S.warnings && S.warnings.some(w => w === "npcap_missing");
-    $("#rail").innerHTML = LOGO + NAV.map(([id, k]) =>
-      `<button class="nav ${page === id ? "active" : ""}" data-act="page" data-page="${id}" aria-label="${esc(t(k))}" ${page === id ? 'aria-current="page"' : ""}>${icon(id)}<span>${esc(t(k))}</span>${id === "devices" && warn ? '<i class="dot"></i>' : ""}</button>`
-    ).join("") + `<div class="spacer"></div>` +
-      `<button class="nav small ${S && S.settings.alwaysOnTop ? "active" : ""}" data-act="pin" aria-label="${esc(t("btn.pin"))}" title="${esc(t("btn.pin"))}">${icon("pin")}<span>${esc(t("btn.pin"))}</span></button>` +
-      `<button class="nav small" data-act="theme" aria-label="${esc(t("btn.theme"))}" title="${esc(t("btn.theme"))}">${icon(themeIcon())}<span>${esc(t("btn.theme"))}</span></button>` +
-      `<button class="nav ${drawerOpen ? "active" : ""}" data-act="drawer" aria-label="${esc(t("btn.logs"))}">${icon("list")}<span>${esc(t("btn.logs"))}</span></button>` +
-      `<button class="nav ${page === "about" ? "active" : ""}" data-act="page" data-page="about" aria-label="${esc(t("nav.about"))}">${icon("info")}<span>${esc(t("nav.about"))}</span></button>`;
-  }
-
-  function chipState() {
-    if (S.scanning) return ["busy", t("status.busy")];
-    if (!S.devices.length) return ["off", t("status.off")];
-    return ["live", t("status.live")];
-  }
-
-  function renderTop() {
-    const [cls, label] = chipState();
-    const st = S.settings;
-    const ring = S.nextScanAt && st.autoRefresh ? `<svg class="countdown" viewBox="0 0 26 26" aria-hidden="true"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10" stroke-dasharray="62.8" stroke-dashoffset="0"/></svg>` : "";
-    const showScan = page !== "about" && page !== "settings";
-    $("#top").innerHTML = `
-      <div><h1>${esc(t("top." + page))}</h1><div class="sub">${esc(t("sub." + page))}</div></div>
-      <div class="actions">
-        ${MOCK ? `<span class="chip">${esc(t("mock"))}</span>` : ""}
-        <span class="chip ${cls}" id="chip"><i class="pulse"></i><span id="chipText">${esc(label)}</span>${ring}</span>
-        ${showScan ? `<button class="btn" data-act="auto" title="${esc(st.autoRefresh ? t("btn.pause") : t("btn.resume"))}" aria-label="${esc(st.autoRefresh ? t("btn.pause") : t("btn.resume"))}">${icon(st.autoRefresh ? "pause" : "play")}<span>${esc(st.autoRefresh ? t("btn.pause") : t("btn.resume"))}</span></button>` : ""}
-        <button class="icon-btn" data-act="palette" title="${esc(t("btn.palette"))} (Ctrl+K)" aria-label="${esc(t("btn.palette"))}">${icon("search")}</button>
-        ${showScan ? `<button class="btn primary" data-act="scan" id="scanBtn" ${S.scanning ? "disabled" : ""}><span class="${S.scanning ? "spin" : ""}" style="display:inline-flex">${icon("refresh")}</span><span>${esc(S.scanning ? t("btn.scanning") : t("btn.scan"))}</span></button>` : ""}
-      </div>`;
-    tickClock();
-  }
-
-  /** Cheap once-a-second update of the status chip text and countdown ring. */
-  function tickClock() {
-    if (!S) return;
-    const txt = $("#chipText");
-    if (txt) {
-      const [, label] = chipState();
-      let extra = "", tip = "";
-      if (!S.scanning && S.lastScan) extra = " · " + t("status.ago", ago(S.lastScan));
-      if (!S.scanning && S.settings.autoRefresh && S.nextScanAt) {
-        const left = Math.max(0, Math.ceil((S.nextScanAt - Date.now()) / 1000));
-        tip = t("status.next", left);   // the ring shows the same thing; the words go in the tooltip to keep the header short
-      }
-      txt.textContent = label + extra;
-      const chip = $("#chip"); if (chip) chip.title = tip;
-    }
-    const fg = $("#chip .fg");
-    if (fg && S.nextScanAt && S.settings.autoRefresh) {
-      const total = S.settings.intervalSec * 1000, left = Math.max(0, S.nextScanAt - Date.now());
-      fg.style.strokeDashoffset = String(62.8 * (1 - Math.min(1, left / total)));
-    }
-    $$("[data-ago]").forEach(el => { el.textContent = t("dev.lastSeen", ago(+el.dataset.ago)); });
-  }
-  setInterval(tickClock, 1000);
-
-  function renderBanners() {
-    const w = S.warnings || [], out = [];
-    const b = (cls, ic, title, text, extra = "") => out.push(`<div class="banner ${cls}">${icon(ic)}<div class="grow"><b>${esc(title)}</b><span>${esc(text)}</span></div>${extra}</div>`);
-    if (w.includes("npcap_missing")) b("err", "alert", t("warn.npcap.t"), t("warn.npcap.d"));
-    if (w.includes("tpplc_running")) b("warn", "alert", t("warn.tpplc.t"), t("warn.tpplc.d"));
-    if (!S.devices.length && w.includes("no_nic")) b("warn", "alert", t("warn.no_nic.t"), t("warn.no_nic.d"));
-    if (!S.devices.length && w.includes("no_reply")) b("warn", "alert", t("warn.no_reply.t"), t("warn.no_reply.d", (S.skipped || []).join(", ") || "–"));
-    if (S.devices.some(d => d.stale)) b("info", "info", t("warn.stale.t"), t("warn.stale.d"));
-    $("#banners").innerHTML = out.join("");
-  }
-
-  // ---------------------------------------------------------------- pages
-  function render() {
-    if (!S) return;
-    applyLook();
-    renderRail(); renderTop(); renderBanners(); renderDrawer();
-    const active = document.activeElement;
-    if (active && active.closest && active.closest("#page") && /INPUT|SELECT/.test(active.tagName) && active.type !== "range" && active.type !== "checkbox") { pendingRender = true; return; }
-    pendingRender = false;
-    const sig = page;
-    const first = pageSig !== sig;
-    pageSig = sig;
-    const el = $("#page");
-    el.classList.toggle("still", !first);
-    const scroll = $(".main").scrollTop;
-    el.innerHTML = ({ devices: pageDevices, map: pageMap, history: pageHistory, settings: pageSettings, about: pageAbout }[page] || pageDevices)();
-    afterPage();
-    if (!first) $(".main").scrollTop = scroll;
-  }
-
-  // ----- devices
+  // ---------------------------------------------------------------- page: adapters
   function pageDevices() {
-    if (!S.lastScan && S.scanning) return `<div class="skeleton"></div><div class="skeleton" style="height:140px"></div>`;
-    if (!S.devices.length) return pageEmpty();
-    const sm = summary();
-    const healthTitle = t("hero.title." + sm.health);
-    const sub = sm.health === "good" ? t("hero.sub.good", 100) : t("hero.sub." + sm.health);
-    const upCount = sm.links - sm.down;
-    const gauge = Charts.gauge(sm.avg / 300, `<div class="num">${upCount > 0 ? Math.round(sm.avg) : "–"}</div><div class="unit">${esc(t("gauge.avg"))}</div>`);
-    const w = sm.weakest, f = sm.fastest;
-    const stat = (k, v, unit = "") => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${v}${unit ? `<small>${unit}</small>` : ""}</div></div>`;
-    const hero = `<div class="card hero">${gauge}<div>
-        <h2>${esc(healthTitle)} <span class="health ${sm.health}">${esc(t("health." + sm.health))}</span></h2><p>${esc(sub)}</p>
-        <div class="stats">${stat(t("stat.devices"), sm.devices)}${stat(t("stat.links"), sm.down ? `${upCount}<small>/ ${sm.links}</small>` : sm.links)}
-          ${stat(t("stat.weakest"), w ? w.min : "–", w ? "Mbps" : "")}${stat(t("stat.fastest"), f ? f.min : "–", f ? "Mbps" : "")}</div></div></div>`;
-    const skipped = S.nics && S.nics.length ? `<p class="muted" style="margin:14px 4px 0;font-size:12.5px">${esc(t("warn.skipped", S.nics.join(", ")))}</p>` : "";
-    const sortBtn = (id, key) => `<button class="${devSort === id ? "on" : ""}" data-act="sort" data-sort="${id}">${esc(t(key))}</button>`;
-    const tools = `<div class="tools"><span class="lbl">${icon("sort")}${esc(t("tools.sort"))}</span>
-      <div class="seg" role="group">${sortBtn("default", "tools.sort.default")}${sortBtn("name", "tools.sort.name")}${sortBtn("speed", "tools.sort.speed")}</div><span class="grow"></span>
-      <button class="btn sm" data-act="expand-all" title="${esc(t("tools.expand"))}" aria-label="${esc(t("tools.expand"))}">${icon("down")}</button>
-      <button class="btn sm" data-act="collapse-all" title="${esc(t("tools.collapse"))}" aria-label="${esc(t("tools.collapse"))}">${icon("up")}</button>
-      <button class="btn sm" data-act="copy-summary">${icon("copy")}<span>${esc(t("tools.copySummary"))}</span></button>
-      <div class="seg" role="group" aria-label="${esc(t("btn.export"))}" title="${esc(t("btn.export"))}"><button data-act="export" data-format="csv">${icon("download")}CSV</button><button data-act="export" data-format="json">JSON</button></div></div>`;
-    return hero + tools + `<div class="grid">${sortedDevices().map(deviceCard).join("")}</div>` + skipped;
+    if (!S.devices.length) return S.lastScan || S.warnings.includes("npcap_missing") ? pageEmpty() : `<h1>${t("empty.first")}</h1><p class="lede">${t("empty.first.s")}</p>`;
+    const v = verdict(), who = v.link ? esc(linkName(v.link)) : "";
+    const sub = v.kind === "good" || v.kind === "fair" || v.kind === "poor" ? [who, speed(v.link.min)] : [];
+    const all = links();
+    const sorter = all.length > 2 ? `<label>${t("sort.label")}<select data-pick="sort">${["default", "name", "speed"].map(o => `<option value="${o}" ${o === sort ? "selected" : ""}>${t("sort." + o)}</option>`).join("")}</select></label>` : "<span></span>";
+    const cable = Math.min(...Object.values(S.nicSpeeds || {}));
+    return `<h1>${t(`v.${v.kind}.t`, who)}</h1><p class="lede">${t(`v.${v.kind}.s`, ...sub)}</p>
+      <div style="margin-top:1.5rem">${boards(all)}</div>
+      <div class="under">${sorter}<div class="row">${button("copy-summary", t("tools.copy"), {}, "quiet")}${button("export", t("tools.csv"), { format: "csv" }, "quiet")}${button("export", t("tools.json"), { format: "json" }, "quiet")}</div></div>
+      <div class="facts"><div class="said"><p>${t("fact.half")}</p>${cable <= 100 && all.some(l => l.min > cable) ? `<p>${t("fact.cable", cable)}</p>` : ""}</div>${routerBox()}</div>`;
   }
 
-  function sortedDevices() {
-    const d = viewDevices();
-    const weakest = x => x.links.length ? Math.min(...x.links.map(l => Math.min(l.tx, l.rx))) : (x.ghost ? -1 : Infinity);
-    if (devSort === "name") d.sort((a, b) => a.name.localeCompare(b.name));
-    else if (devSort === "speed") d.sort((a, b) => weakest(a) - weakest(b));
-    return d;
+  /** One wiring board per adapter that links start from; normally just the one at this computer. */
+  function boards(all) {
+    const top = axisTo(Math.max(...all.map(l => Math.max(l.tx, l.rx)), 100) * 1.12);
+    const root = local(), groups = new Map([[root.mac, []]]);
+    for (const l of all) { if (!groups.has(l.a)) groups.set(l.a, []); groups.get(l.a).push(l); }
+    const linked = new Set(all.flatMap(l => [l.a, l.b]));
+    for (const d of S.devices) if (d !== root && !linked.has(d.mac)) groups.get(root.mac).push({ key: d.mac, a: root.mac, b: d.mac, silent: true, down: true });
+    return [...groups].map(([mac, list], i) => {
+      if (sort === "name") list.sort((x, y) => nameOf(x.b).localeCompare(nameOf(y.b), lang()));
+      if (sort === "speed") list.sort((x, y) => (x.down ? -1 : x.min) - (y.down ? -1 : y.min));
+      return (i === 1 ? `<h2 class="section" style="margin-bottom:.75rem">${t("board.others")}</h2>` : "") + board(mac, list, top, i === 0);
+    }).join("");
   }
 
-  /** Plain-text summary for pasting into a chat or a note. */
-  function summaryText() {
-    const sm = summary();
-    const lines = [`Powerline Tool ${S.app.version} · ${new Date().toLocaleString()}`,
-      t("stat.devices") + ": " + sm.devices + " · " + t("stat.links") + ": " + sm.links + (sm.links ? " · " + t("stat.avg") + ": " + Math.round(sm.avg) + " Mbps" : "")];
-    for (const d of S.devices) {
-      lines.push(`${d.name} (${d.mac})${d.local ? " [" + t("dev.local") + "]" : ""}${d.stale ? " [" + t("dev.stale") + "]" : ""}`);
-      for (const l of d.links) lines.push(`  → ${nameOf(l.peer)}: TX ${l.tx} / RX ${l.rx} Mbps (${t("q." + qOf(Math.min(l.tx, l.rx)))})`);
+  function board(mac, list, axis, here) {
+    const d = device(mac), one = list.length === 1 && here;
+    const at = v => v / axis.top * 100, warn = S.settings.warnBelowMbps;
+    const ticks = [];
+    for (let v = 0; v <= axis.top; v += axis.step) ticks.push(v);
+    const source = `<div class="src"><button type="button" class="plain" ${act("toggle", { mac })} aria-expanded="${open.has(mac)}" aria-label="${esc(t("dev.details", nameOf(mac)))}">
+        ${Charts.socket(d && d.stale ? "off" : here ? "here" : "ok", 46)}<span class="who"><span class="name">${esc(nameOf(mac))}</span><small>${d && d.stale ? t("q.stale") : t(here ? "board.here" : "board.source")}</small></span></button>
+      ${list.length ? `<div class="legend"><span><i style="--c:var(--tx)"></i>${t("board.send")}</span><span><i style="--c:var(--rx)"></i>${t("board.recv")}</span>${warn < axis.top ? `<span><i class="dash" style="--c:var(--bad)"></i>${t("board.warn", speed(warn))}</span>` : ""}</div>` : ""}</div>
+      ${open.has(mac) ? details(mac, null, "src-details") : ""}`;
+    if (!list.length) return `<section class="board">${source}</section>`;
+    return `<section class="board ${one ? "one" : ""}">${source}
+      <div class="runs"><div class="ticks">${ticks.slice(1).map(v => `<u style="left:${at(v)}%"></u>`).join("")}${warn < axis.top ? `<u class="warn" style="left:${at(warn)}%"></u>` : ""}</div>
+        ${list.map((l, i) => run(l, axis, i === list.length - 1)).join("")}</div>
+      <div class="axis">${ticks.filter(v => Math.abs(at(v) - at(warn)) > 7 || warn >= axis.top).map(v => `<span style="left:${at(v)}%">${num(v)}</span>`).join("")}${warn < axis.top ? `<span style="left:${at(warn)}%;color:var(--bad)">${num(warn)}</span>` : ""}<span class="unit">${unit()}</span></div>
+    </section>`;
+  }
+
+  function run(l, axis, last) {
+    const d = device(l.b), off = l.down, q = off ? "down" : quality(l.min);
+    const wire = (dir, v) => `<div class="wire ${dir}"><div class="scale">${off ? "" : `<div class="in"><i data-w="${(v / axis.top * 100).toFixed(2)}" data-key="${esc(l.key + dir)}"></i><b>${num(v)}</b></div>`}</div></div>`;
+    const recent = off ? [] : series(l.a, l.b).slice(-30).map(p => Math.min(p.tx, p.rx));
+    const status = l.old || (d && d.stale) ? `<span class="soft">${t("q.stale")}</span>` : `<span class="mark ${q}">${t(l.silent ? "board.nolinks" : "q." + q)}</span>`;
+    return `<div class="run ${off ? "off" : ""} ${l.old ? "old" : ""} ${last ? "last" : ""}"><div class="wires">${wire("tx", l.tx)}${wire("rx", l.rx)}${off && !l.silent ? `<span class="gone">${t("board.nolink")}</span>` : ""}
+        <div class="end"><button type="button" class="plain" ${act("toggle", { mac: l.b })} aria-expanded="${open.has(l.b)}" aria-label="${esc(t("dev.details", nameOf(l.b)))}">${Charts.socket(off && !l.silent ? "off" : "ok", 46)}
+          <span class="who"><span class="name">${esc(nameOf(l.b))}</span><small>${status}</small></span>${Charts.spark(recent, 52, 24)}</button></div></div>
+      ${open.has(l.b) ? details(l.b, l) : ""}</div>`;
+  }
+
+  function details(mac, l, cls = "") {
+    const d = device(mac);
+    const item = (k, v) => v === "" || v == null ? "" : `<div><dt>${t(k)}</dt><dd>${v}</dd></div>`;
+    const facts = item("dev.mac", esc(macText(mac))) + (d ? item("dev.firmware", esc(d.firmware)) + item("dev.nid", S.settings.hideMacs ? "" : esc(d.nid)) + item("dev.tei", d.tei || "") + item("dev.role", esc(d.role)) + item("dev.via", esc(d.nic)) + item("dev.seen", agoTag(d.lastSeen)) : "");
+    const rename = renaming === mac
+      ? `<form class="inline" data-form="rename" data-mac="${esc(mac)}"><input class="field" name="name" maxlength="40" value="${esc(nameOf(mac))}" aria-label="${t("dev.name")}" autocomplete="off"><button class="btn main">${t("btn.save")}</button>${button("rename-cancel", t("btn.cancel"))}</form>`
+      : `<div class="row">${button("rename", t("dev.rename"), { mac })}${button("copy", t("dev.copyMac"), { text: mac })}${l && (S.history[l.key] || []).length ? button("history-for", t("dev.history"), { key: l.key }) : ""}${l && l.a === local().mac ? button("find-for", t("dev.find"), { mac }) : ""}</div>`;
+    return `<div class="details ${cls}"><dl>${facts}</dl>${d && d.linksStale ? `<p class="soft">${t("dev.old")}</p>` : ""}${rename}</div>`;
+  }
+
+  function routerBox() {
+    const ms = v => v < 1 ? t("router.sub1") : v.toLocaleString(lang(), { maximumFractionDigits: 1 }) + " ms";
+    let text = `<p>${t("router.d")}</p>`;
+    if (router) {
+      const r = router.report, who = r && esc(r.router);
+      const msg = !r ? t("router.none") : r.lost === r.sent ? t("router.dead", who, r.sent) : t(r.lost ? "router.lossy" : "router.ok", who, ms(r.avgMs), ms(r.worstMs), r.sent, r.lost);
+      text = `<p class="result">${msg}</p>${r && r.via && !r.wired ? `<p class="result">${t("router.wifi", esc(r.via))}</p>` : ""}`;
     }
-    return lines.join("\n");
-  }
-
-  /** What to paste into a GitHub issue. MAC addresses keep only the manufacturer part. */
-  function diagnosticsText() {
-    const mask = m => m.split(":").slice(0, 3).join(":") + ":xx:xx:xx";
-    const L = [`Powerline Tool ${S.app.version}${S.app.demo ? " (demo)" : ""}`, `UI language: ${lang()} · browser: ${navigator.language}`,
-      `Network cards used: ${(S.nics || []).join(", ") || "-"}`, `Skipped: ${(S.skipped || []).join("; ") || "-"}`, `Warnings: ${(S.warnings || []).join(", ") || "-"}`,
-      `Last scan: ${S.lastScan ? new Date(S.lastScan).toISOString() : "-"} · auto-refresh: ${S.settings.autoRefresh ? S.settings.intervalSec + " s" : "off"}`, `Adapters: ${S.devices.length}`];
-    for (const d of S.devices) {
-      L.push(`- ${mask(d.mac)}${d.local ? " local" : ""}${d.stale ? " stale" : ""} fw=${d.firmware || "-"} tei=${d.tei} role=${d.role || "-"}`);
-      for (const l of d.links) L.push(`    -> ${mask(l.peer)} TX ${l.tx} RX ${l.rx}`);
-    }
-    L.push("", "Log (last lines):", ...logLines.slice(-25).map(x => x.replace(/([0-9A-Fa-f]{2}[:-]){3}([0-9A-Fa-f]{2}[:-]){2}[0-9A-Fa-f]{2}/g, m => m.slice(0, 8) + ":xx:xx:xx")));
-    return L.join("\n");
-  }
-
-  function deviceCard(d, i) {
-    const badges = [
-      `<span class="badge ${d.local ? "local" : ""}">${esc(d.local ? t("dev.local") : t("dev.remote"))}</span>`,
-      d.ghost ? `<span class="badge stale">${esc(t("dev.offline"))}</span>` : "",
-      d.stale ? `<span class="badge stale">${esc(t("dev.stale"))}</span>` : "",
-      d.firmware ? `<span class="badge fw" title="${esc(t("dev.firmware"))}">${esc(d.firmware)}</span>` : "",
-    ].join("");
-    const links = d.links.length ? d.links.map(l => linkRow(d, l)).join("") : `<div class="nolinks">${esc(d.ghost ? t("dev.ghost") : t("dev.nolinks"))}</div>`;
-    const meta = [[t("dev.nid"), d.nid || "–"], [t("dev.tei"), d.tei], [t("dev.role"), d.role || "–"], [t("dev.via"), d.nic || "–"]]
-      .map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join("");
-    return `<article class="card dev ${d.stale || d.ghost ? "is-stale" : ""} ${openCards.has(d.mac) ? "open" : ""}" data-mac="${esc(d.mac)}" style="animation-delay:${i * 70}ms">
-      <div class="dev-head">
-        <div class="avatar ${d.local ? "" : "remote"}">${icon("devices")}</div>
-        <div class="dev-id">
-          <div class="dev-name"><span class="nm">${esc(d.name)}</span><button class="icon-btn" data-act="rename" data-mac="${esc(d.mac)}" title="${esc(t("dev.rename"))}" aria-label="${esc(t("dev.rename"))}">${icon("pencil")}</button></div>
-          <div class="dev-mac mono">${esc(d.mac)}<button class="icon-btn" data-act="copy" data-text="${esc(d.mac)}" title="${esc(t("dev.copyMac"))}" aria-label="${esc(t("dev.copyMac"))}">${icon("copy")}</button></div>
-        </div>
-        <div class="dev-badges">${badges}</div>
-      </div>
-      <div class="dev-meta">${meta}</div>
-      ${links}
-      <div class="dev-foot"><span data-ago="${d.lastSeen || 0}">${esc(t("dev.lastSeen", ago(d.lastSeen)))}${d.linksStale ? " · " + esc(t("dev.linksStale")) : ""}</span>
-        <span><button class="btn sm" data-act="history-for" data-mac="${esc(d.mac)}">${icon("chart")}<span>${esc(t("dev.history"))}</span></button>
-        <button class="btn sm" data-act="toggle" data-mac="${esc(d.mac)}"><span>${esc(t("btn.details"))}</span></button></span></div>
-    </article>`;
-  }
-
-  function linkRow(d, l) {
-    if (isDown(l)) {
-      return `<div class="link down"><div class="peer">${icon("arrow")}<span title="${esc(t("link.to", nameOf(l.peer)))}">${esc(nameOf(l.peer))}</span></div>
-        <div class="down-msg">${esc(t("link.down"))}</div><span class="pill down">${esc(t("q.down"))}</span></div>`;
-    }
-    const q = qOf(Math.min(l.tx, l.rx));
-    const series = ((S.history || {})[d.mac < l.peer ? d.mac + "|" + l.peer : l.peer + "|" + d.mac] || []).slice(-30).map(s => Math.min(s[1], s[2]));
-    const meter = (label, v, dir) => {
-      const key = `${d.mac}|${l.peer}|${dir}`;
-      const from = prevVals.has(key) ? prevVals.get(key) : 0;
-      return `<div class="meter q-${qOf(v)}"><div class="row"><span>${label}</span><b data-count="${v}" data-from="${from}" data-key="${esc(key)}">${from}<small>Mbps</small></b></div>
-        <div class="bar"><i data-w="${pct(v)}" style="width:${from ? pct(from) : 0}%"></i></div></div>`;
-    };
-    return `<div class="link">
-      <div class="peer">${icon("arrow")}<span title="${esc(t("link.to", nameOf(l.peer)))}">${esc(nameOf(l.peer))}</span></div>
-      ${meter(t("link.tx"), l.tx, "tx")}${meter(t("link.rx"), l.rx, "rx")}
-      ${Charts.spark(series, 84, 30, `var(--${q === "poor" ? "poor" : q === "fair" ? "fair" : "a1"})`)}
-      <span class="pill ${q}">${esc(t("q." + q))}</span></div>`;
+    return `<div class="router"><h2>${t("router.t")}</h2>${text}<button type="button" class="btn" ${act("router")} ${routerBusy ? "disabled" : ""}>${t(routerBusy ? "router.busy" : "router.run")}</button></div>`;
   }
 
   function pageEmpty() {
-    const art = `<svg class="art" viewBox="0 0 220 130" aria-hidden="true"><defs><linearGradient id="ea" x1="0" x2="1"><stop offset="0" stop-color="var(--a1)"/><stop offset="1" stop-color="var(--a2)"/></linearGradient></defs>
-      <path d="M52 66c14-40 28-40 42 0s28 40 42 0 14-26 32-8" fill="none" stroke="url(#ea)" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 12" opacity=".8"/>
-      <circle cx="34" cy="66" r="22" fill="var(--card2)" stroke="var(--line)" stroke-width="2"/><path d="M26 56v-6M42 56v-6M23 60h22v6a11 11 0 0 1-22 0z" fill="none" stroke="var(--muted)" stroke-width="2.4" stroke-linecap="round"/>
-      <circle cx="186" cy="66" r="22" fill="var(--card2)" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 5"/><text x="186" y="74" text-anchor="middle" font-size="24" fill="var(--faint)" font-weight="700">?</text></svg>`;
-    return `<div class="card empty">${art}<h2>${esc(t("empty.title"))}</h2><p>${esc(t("empty.text"))}</p>
-      <div class="checks">${[1, 2, 3, 4].map(n => `<div><span class="n">${n}</span><span>${t("empty.c" + n)}</span></div>`).join("")}</div>
-      <button class="btn primary" data-act="scan">${icon("refresh")}<span>${esc(t("btn.retry"))}</span></button></div>`;
+    return `<h1>${t("empty.t")}</h1><p class="lede">${t("empty.s")}</p><ol class="steps">${[1, 2, 3, 4].map(n => `<li><span>${t("empty.c" + n)}</span></li>`).join("")}</ol>
+      <div class="row">${button("scan", t("btn.scan"), {}, "main")}${S.warnings.includes("npcap_missing") ? button("open", t("empty.npcap"), { url: "https://npcap.com" }) : ""}</div>`;
   }
 
-  // ----- map
-  function pageMap() {
-    const devs = viewDevices();
-    const card = inner => `<div class="card map-card">${inner}</div>`;
-    if (!devs.length) return card(`<div class="empty" style="padding-top:140px"><h2>${esc(t("map.empty"))}</h2></div>`);
-    const W = 1000, H = 560, cx = W / 2, cy = H / 2 - 10;
-    const pos = {};
-    const list = [...devs].sort((a, b) => (b.local - a.local) || a.mac.localeCompare(b.mac));
-    if (list.length === 1) pos[list[0].mac] = [cx, cy];
-    else if (list.length === 2) { pos[list[0].mac] = [cx - 270, cy]; pos[list[1].mac] = [cx + 270, cy]; }
-    else list.forEach((d, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / list.length; pos[d.mac] = [cx + Math.cos(a) * 330, cy + Math.sin(a) * 190]; });
+  // ---------------------------------------------------------------- page: find a socket
+  const NEED = 8;
+  const F = { mac: null, place: "", run: null, wait: null, seen: 0 };
+  const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
+  const candidates = () => { const me = local(); return me ? [...new Set([...links().filter(l => l.a === me.mac).map(l => l.b), ...S.devices.filter(d => d !== me).map(d => d.mac), ...(F.mac ? [F.mac] : [])])] : F.mac ? [F.mac] : []; };
+  /** The link to the adapter being moved, or null when the latest scan has no fresh reading of it. */
+  const reading = () => { const me = local(); return (me && !me.stale && links().find(l => l.a === me.mac && l.b === F.mac && !l.down && !l.old)) || null; };
 
-    let edges = "", labels = "";
-    const drawn = new Set();
-    for (const d of devs) for (const l of d.links) {
-      if (!pos[l.peer]) continue;
-      const key = d.mac < l.peer ? d.mac + l.peer : l.peer + d.mac;
-      if (drawn.has(key)) continue; drawn.add(key);
-      const [x1, y1] = pos[d.mac], [x2, y2] = pos[l.peer];
-      const dn = isDown(l);
-      const q = qOf(Math.min(l.tx, l.rx)), col = dn ? "var(--faint)" : q === "poor" ? "var(--poor)" : q === "fair" ? "var(--fair)" : q === "excellent" ? "var(--a1)" : "var(--good)";
-      const wdt = dn ? 3 : Math.min(11, 3 + Math.min(l.tx, l.rx) / 40);
-      const dur = Math.max(0.45, 1.7 - Math.min(l.tx, l.rx) / 220);
-      edges += dn
-        ? `<g><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${wdt}" stroke-linecap="round" stroke-dasharray="2 12" opacity=".8"/></g>`
-        : `<g><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-opacity=".22" stroke-width="${wdt + 6}" stroke-linecap="round"/>
-        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${wdt}" stroke-linecap="round" opacity=".55"/>
-        <line class="flow" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-opacity=".85" stroke-width="${Math.max(2, wdt / 3)}" style="animation-duration:${dur}s"/></g>`;
-      const f = list.length === 2 ? 0.5 : 0.58, mx = x1 + (x2 - x1) * f, my = y1 + (y2 - y1) * f;
-      const l1 = `${nameOf(d.mac)} → ${nameOf(l.peer)}`, l2 = dn ? t("link.down") : `TX ${l.tx} · RX ${l.rx} Mbps`;
-      const tw = Math.max(l1.length * 6.3, l2.length * 7.4) + 28;
-      labels += `<g class="edge-label" transform="translate(${mx},${my})"><title>${esc(l1)}: ${esc(l2)}</title>
-        <rect x="${-tw / 2}" y="-25" width="${tw}" height="50" rx="14" stroke="${col}"/>
-        <text y="-6" text-anchor="middle" style="font-size:10.5px;font-weight:600;fill:var(--muted)">${esc(l1)}</text><text y="14" text-anchor="middle">${esc(l2)}</text></g>`;
+  function pageFinder() {
+    const can = candidates();
+    const head = `<h1>${t("find.t")}</h1><p class="lede">${t("find.s")}</p>`;
+    if (!can.length) return head + `<p style="margin-top:1.5rem">${t("find.none")}</p>`;
+    if (!can.includes(F.mac)) { const w = verdict().link; F.mac = w && can.includes(w.b) ? w.b : can[0]; }
+    const now = reading(), r = F.run;
+    const live = now ? `${Charts.socket("ok", 72)}<div><div class="big">${num(now.min)}<small>${unit()}</small></div><div><span class="mark ${quality(now.min)}">${t("q." + quality(now.min))}</span>, ${t("find.weaker")}</div></div>`
+      : `${Charts.socket("off", 72)}<p>${t("find.waiting")}</p>`;
+    const which = can.length > 1 ? `<div><label for="fMac">${t("find.which")}</label><select id="fMac" data-pick="finder" ${r ? "disabled" : ""}>${can.map(m => `<option value="${esc(m)}" ${m === F.mac ? "selected" : ""}>${esc(nameOf(m))}</option>`).join("")}</select></div>` : "";
+    const form = r
+      ? `<div><p>${esc(r.place)}</p><p class="soft" style="margin:.2rem 0 .5rem">${t("find.busy", r.tx.length + r.lost, NEED)}</p><div class="progress"><i style="width:${(r.tx.length + r.lost) / NEED * 100}%"></i></div></div>${button("find-cancel", t("btn.cancel"))}`
+      : `<form data-form="measure"><label for="fPlace">${t("find.place")}</label><input id="fPlace" name="place" class="field" maxlength="60" required placeholder="${t("find.ph")}" value="${esc(F.place)}" autocomplete="off"><button class="btn main" style="margin-top:.75rem">${t("find.measure")}</button></form>`;
+    const mine = S.spots.filter(s => s.mac === F.mac).sort((a, b) => Math.min(b.tx, b.rx) - Math.min(a.tx, a.rx));
+    const max = Math.max(1, ...mine.map(s => Math.max(s.tx, s.rx)));
+    const bar = (c, v) => `<div><i style="--c:var(--${c});width:${v / max * 80}%"></i>${num(v)}</div>`;
+    const list = mine.length ? `<ol class="ranks">${mine.map((s, i) => {
+      const dead = !s.tx && !s.rx, extra = [s.lost ? t("find.lost", s.lost, s.samples) : "", dead ? "" : t("find.low", speed(s.lowest))].filter(Boolean).join(", ");
+      return `<li><div><div class="name">${esc(s.name)}</div><small class="soft">${i === 0 && mine.length > 1 && !dead ? `<span class="best">${t("find.best")}</span>, ` : ""}${agoTag(s.ts)}<br>${extra}</small></div>
+        ${dead ? `<span class="soft">${t("find.nolink")}</span>` : `<div class="pair">${bar("tx", s.tx)}${bar("rx", s.rx)}</div>`}
+        <button type="button" class="btn quiet only" ${act("spot-delete", { id: s.id })} aria-label="${esc(t("btn.delete") + ": " + s.name)}" title="${t("btn.delete")}">${icon("x")}</button></li>`;
+    }).join("")}</ol>` : `<p class="soft" style="margin-top:.5rem">${t("find.empty")}</p>`;
+    return `${head}<div class="probe" style="margin-top:1.5rem"><div class="stack">${which}${form}</div><div class="live">${live}</div></div>
+      <div class="section"><div class="head" style="margin:0"><h2>${t("find.results")}</h2>${mine.length ? `<div class="legend"><span><i style="--c:var(--tx)"></i>${t("board.send")}</span><span><i style="--c:var(--rx)"></i>${t("board.recv")}</span><span>${unit()}</span></div>` : ""}</div>${list}</div>`;
+  }
+
+  /** Called with every finished scan: feeds a running measurement and keeps scans coming while this page is open. */
+  function finderScan() {
+    const fresh = S.lastScan && S.lastScan !== F.seen;
+    if (fresh) {
+      F.seen = S.lastScan;
+      const r = F.run;
+      if (r) {
+        const now = reading();
+        if (now) { r.tx.push(now.tx); r.rx.push(now.rx); } else r.lost++;
+        if (r.tx.length + r.lost >= NEED) {
+          const any = r.tx.length > 0, tx = any ? median(r.tx) : 0, rx = any ? median(r.rx) : 0;
+          send("addSpot", { name: r.place, mac: F.mac, peer: local() ? local().mac : "", tx, rx, lowest: any ? Math.min(...r.tx, ...r.rx) : 0, samples: NEED, lost: r.lost });
+          toast(any ? "good" : "bad", t("find.saved", r.place, any ? speed(Math.min(tx, rx)) : t("find.nolink")));
+          F.run = null; F.place = "";
+        }
+      }
     }
-    const nodes = list.map(d => {
-      const [x, y] = pos[d.mac];
-      const grad = d.local ? "url(#nodeLocal)" : "url(#nodeRemote)";
-      return `<g class="node" transform="translate(${x},${y})" opacity="${d.stale || d.ghost ? .5 : 1}"><circle class="halo" r="62" fill="${d.local ? "var(--a1)" : "#64748b"}"/>
-        <circle r="40" fill="${grad}"/><g transform="translate(-17,-17) scale(1.42)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${P.devices}</g>
-        <text class="node-label" y="68" text-anchor="middle">${esc(d.name)}</text>
-        <text class="node-sub" y="86" text-anchor="middle">${esc(d.mac)}${d.local ? " · " + esc(t("map.local")) : ""}</text></g>`;
-    }).join("");
-    const legend = `<div class="map-legend"><span><i style="background:var(--a1)"></i>${esc(t("map.legend.fast"))}</span><span><i style="background:var(--good)"></i>${esc(t("map.legend.good"))}</span><span><i style="background:var(--fair)"></i>${esc(t("map.legend.fair"))}</span><span><i style="background:var(--poor)"></i>${esc(t("map.legend.poor"))}</span></div>`;
-    return card(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(t("top.map"))}">
-      <defs><radialGradient id="nodeLocal"><stop offset="0" stop-color="var(--a2)"/><stop offset="1" stop-color="var(--a1)"/></radialGradient>
-      <radialGradient id="nodeRemote"><stop offset="0" stop-color="#94a3b8"/><stop offset="1" stop-color="#475569"/></radialGradient></defs>${edges}${nodes}${labels}</svg>${legend}`);
+    const wanted = F.run || (page === "finder" && !document.hidden);
+    if (wanted && !S.scanning && !F.wait) F.wait = setTimeout(() => { F.wait = null; send("scan"); }, F.run ? 700 : 2000);
   }
 
-  // ----- history
-  function histPairs() {
-    return Object.keys(S.history || {}).filter(k => (S.history[k] || []).length).sort();
+  // ---------------------------------------------------------------- page: floor plan
+  const plan = { sel: null, drag: null, grew: false };
+  function pageMap() {
+    const room = S.plan.rooms.find(r => r.id === plan.sel);
+    const tools = room ? `<form class="row" data-form="room"><input class="field" name="name" maxlength="40" value="${esc(room.name)}" aria-label="${t("plan.roomName")}" autocomplete="off"><button class="btn">${t("btn.save")}</button>${button("room-delete", t("btn.delete"))}</form>`
+      : `<div class="row">${button("room-add", t("plan.addRoom"))}${S.plan.rooms.length || Object.keys(S.plan.places).length ? careful("plan-clear", t("plan.reset"), t("plan.resetQ")) : ""}</div>`;
+    return `<div class="head"><div><h1>${t("plan.t")}</h1><p class="lede">${t(S.devices.length ? "plan.s" : "plan.empty")}</p></div>${tools}</div><div class="plan" id="plan" data-v="${S.lastScan}"></div>`;
+  }
+
+  function planNodes() {
+    const all = links(), macs = [...new Set([...S.devices.map(d => d.mac), ...all.flatMap(l => [l.a, l.b])])], me = (local() || {}).mac, rest = macs.filter(m => m !== me).sort();
+    const places = {};
+    macs.forEach(m => { const i = rest.indexOf(m); places[m] = S.plan.places[m] || (m === me ? [.16, .5] : [.8, (i + 1) / (rest.length + 1)]); });
+    return { all, macs, me, places };
+  }
+
+  function drawPlan() {
+    const el = $("#plan"); if (!el) return;
+    const W = el.clientWidth, H = el.clientHeight, { all, macs, me, places } = planNodes();
+    const at = m => [places[m][0] * W, places[m][1] * H];
+    const rooms = S.plan.rooms.map(r => {
+      const x = r.x * W, y = r.y * H, w = r.w * W, h = r.h * H, sel = r.id === plan.sel;
+      return `<g class="room ${sel ? "sel" : ""}" data-room="${esc(r.id)}"><rect class="body" x="${x}" y="${y}" width="${w}" height="${h}"/>${sel ? `<rect class="grip" x="${x + w - 7}" y="${y + h - 7}" width="14" height="14"/>` : ""}</g>`;
+    }).join("");
+    const roomNames = S.plan.rooms.map(r => `<text class="roomname" x="${r.x * W + 12}" y="${r.y * H + 23}">${esc(r.name)}</text>`).join("");
+    let cables = "", tags = "";
+    for (const l of all) {
+      // Links leaving the same adapter get a lane each, so they do not lie on top of one another.
+      const siblings = all.filter(o => o.a === l.a), lane = (siblings.indexOf(l) - (siblings.length - 1) / 2) * Math.min(20, 40 / siblings.length);
+      let [x1, y1] = at(l.a); const [x2, y2] = at(l.b), flat = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+      if (flat) y1 += lane; else x1 += lane;
+      const dx = x2 - x1, dy = y2 - y1, sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+      // Two conductors side by side, running along the walls: one straight stretch, one bend, one straight stretch.
+      const cable = o => {
+        const k = -sx * sy * o, r = Math.min(14, Math.abs(dx) / 2, Math.abs(dy) / 2);
+        return flat ? `M${x1},${y1 + o}H${x2 + k - sx * r}Q${x2 + k},${y1 + o} ${x2 + k},${y1 + o + sy * r}V${y2}` : `M${x1 + o},${y1}V${y2 + k - sy * r}Q${x1 + o},${y2 + k} ${x1 + o + sx * r},${y2 + k}H${x2}`;
+      };
+      const width = v => Math.min(9, 2 + v / 45), wa = width(l.tx), wb = width(l.rx), gap = (wa + wb) / 4 + 1.5;
+      cables += l.down ? `<path d="${cable(0)}" fill="none" stroke="var(--edge)" stroke-width="2.5" stroke-dasharray="6 6"/>`
+        : `<g opacity="${l.old ? .45 : 1}"><path d="${cable(-gap)}" fill="none" stroke="var(--tx)" stroke-width="${wa}"/><path d="${cable(gap)}" fill="none" stroke="var(--rx)" stroke-width="${wb}"/></g>`;
+      const text = l.down ? t("board.nolink") : `${num(l.tx)} / ${num(l.rx)}`, w = text.length * 7.6 + 18;
+      const [mx, my] = flat ? [x1 + dx * .5, y1] : [x1, y1 + dy * .5];
+      tags += `<g class="tag" transform="translate(${mx},${my})"><title>${esc(nameOf(l.a))} – ${esc(nameOf(l.b))}</title><rect x="${-w / 2}" y="-12" width="${w}" height="24" rx="3"/><text y="5" text-anchor="middle">${text}</text></g>`;
+    }
+    const nodes = macs.map(m => {
+      const [x, y] = at(m), d = device(m);
+      return `<g class="node" data-mac="${esc(m)}" tabindex="0" role="button" aria-label="${esc(t("plan.node", nameOf(m)))}" transform="translate(${x},${y})"><rect class="ring" x="-29" y="-29" width="58" height="58" rx="10"/><g transform="translate(-24,-24) scale(.75)">${Charts.socket(!d || d.stale ? "off" : m === me ? "here" : "ok", 0, true)}</g><text y="44" text-anchor="middle">${esc(nameOf(m))}</text></g>`;
+    }).join("");
+    const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest(".node");
+    const mac = focus && focus.dataset.mac;
+    el.innerHTML = `<svg>${rooms}${cables}${roomNames}${tags}${nodes}</svg>`;
+    if (mac) { const n = $$(".node", el).find(n => n.dataset.mac === mac); if (n) n.focus({ preventScroll: true }); }
+  }
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  document.addEventListener("pointerdown", ev => {
+    pointerDown = true;
+    const el = ev.target.closest("#plan"); if (!el || ev.button !== 0) return;
+    const node = ev.target.closest(".node"), room = ev.target.closest(".room"), box = el.getBoundingClientRect();
+    const p = { x: ev.clientX / box.width, y: ev.clientY / box.height };
+    if (node) {
+      const m = node.dataset.mac;
+      plan.drag = { mac: m, p, from: planNodes().places[m], box };
+    } else if (room) {
+      const r = S.plan.rooms.find(r => r.id === room.dataset.room);
+      const changed = plan.sel !== r.id; plan.sel = r.id;
+      plan.drag = { room: r, size: ev.target.classList.contains("grip"), p, from: { ...r }, box };
+      if (changed) { render(true); }
+    } else if (plan.sel) { plan.sel = null; render(true); }
+    if (plan.drag) ev.preventDefault();
+  });
+  document.addEventListener("pointermove", ev => {
+    const g = plan.drag; if (!g) return;
+    const dx = ev.clientX / g.box.width - g.p.x, dy = ev.clientY / g.box.height - g.p.y;
+    if (g.mac) S.plan.places[g.mac] = [clamp(g.from[0] + dx, .04, .96), clamp(g.from[1] + dy, .07, .9)];
+    else if (g.size) { g.room.w = clamp(g.from.w + dx, .08, 1 - g.from.x); g.room.h = clamp(g.from.h + dy, .1, 1 - g.from.y); }
+    else { g.room.x = clamp(g.from.x + dx, 0, 1 - g.from.w); g.room.y = clamp(g.from.y + dy, 0, 1 - g.from.h); }
+    g.moved = true; drawPlan();
+  });
+  function endPointer() {
+    pointerDown = false;
+    const g = plan.drag; plan.drag = null;
+    if (g && g.moved) {
+      if (g.mac) { const [x, y] = S.plan.places[g.mac]; send("place", { mac: g.mac, x, y }); }
+      else { const { id, name, x, y, w, h } = g.room; send("putRoom", { id, name, x, y, w, h }); }
+    }
+    if (waiting) setTimeout(() => render(), 0);
+  }
+  document.addEventListener("pointerup", endPointer);
+  document.addEventListener("pointercancel", endPointer);
+
+  // ---------------------------------------------------------------- page: history
+  const RANGES = [["5m", 300e3], ["30m", 1800e3], ["2h", 7200e3], ["24h", 86400e3]];
+
+  function historyView() {
+    const keys = Object.keys(S.history).filter(k => S.history[k].length).sort();
+    if (!keys.length) return null;
+    if (!keys.includes(histKey)) { const w = verdict(); histKey = w.link && keys.includes(w.link.key) ? w.link.key : keys[0]; }
+    const orient = k => { const [x, y] = k.split("|"), me = (local() || {}).mac; return y === me ? [y, x] : [x, y]; };
+    const [a, b] = orient(histKey), all = series(a, b), to = all[all.length - 1].t, from = to - RANGES.find(r => r[0] === histRange)[1];
+    const points = all.filter(p => p.t >= from);
+    const notes = S.notes.filter(n => n.ts >= from && n.ts <= Date.now()).sort((x, y) => x.ts - y.ts).map((n, i) => ({ ...n, n: i + 1 }));
+    // When there is less data than the range asks for, start at the first reading instead of leaving the left side empty.
+    const start = points.length ? Math.max(from, points[0].t) : from;
+    return { keys, orient, a, b, points, notes, from: start, to: Math.max(to, ...notes.map(n => n.ts)) };
   }
 
   function pageHistory() {
-    const keys = histPairs();
-    if (!keys.length) return `<div class="card empty"><h2>${esc(t("hist.none"))}</h2></div>`;
-    if (!histLink || !keys.includes(histLink)) histLink = keys[0];
-    const [a, b] = histLink.split("|");
-    const opts = keys.map(k => { const [x, y] = k.split("|"); return `<option value="${esc(k)}" ${k === histLink ? "selected" : ""}>${esc(nameOf(x))}  ↔  ${esc(nameOf(y))}</option>`; }).join("");
-    const rng = [["1m", 60e3], ["5m", 300e3], ["30m", 1800e3], ["all", Infinity]];
-    const seg = rng.map(([id]) => `<button class="${histRange === id ? "on" : ""}" data-act="range" data-range="${id}">${esc(t("hist." + id))}</button>`).join("");
-    const lim = rng.find(r => r[0] === histRange)[1];
-    const all = S.history[histLink];
-    const cutoff = (all[all.length - 1][0]) - lim;
-    const samples = lim === Infinity ? all : all.filter(s => s[0] >= cutoff);
-    let body;
-    if (samples.length < 2) body = `<div class="empty" style="padding:90px 0"><p>${esc(t("hist.empty"))}</p></div>`;
-    else body = `<div class="legend"><span><i style="background:var(--a1)"></i>TX  ${esc(nameOf(a))} → ${esc(nameOf(b))}</span><span><i style="background:var(--rx)"></i>RX</span>
-      ${S.settings.warnBelowMbps ? `<span style="color:var(--poor)">- - ${esc(t("hist.warn", S.settings.warnBelowMbps))}</span>` : ""}<span style="margin-left:auto">${esc(t("hist.samples", samples.length))}</span></div>
-      <div class="chart-host" style="position:relative">${Charts.history(samples, { warn: S.settings.warnBelowMbps, label: t("top.history") }).html}</div>`;
-    const col = i => samples.map(s => s[i]);
-    const stats = samples.length >= 2 ? (() => {
-      const f = (arr, fn) => Math.round(fn(arr)), mn = x => Math.min(...x), mx = x => Math.max(...x), av = x => x.reduce((s, v) => s + v, 0) / x.length;
-      const cell = (k, fn) => `<div class="stat"><div class="k">${esc(t(k))}</div><div class="v" style="font-size:19px">${f(col(1), fn)} <small>/</small> ${f(col(2), fn)}<small>TX / RX</small></div></div>`;
-      const last = samples[samples.length - 1];
-      return `<div class="statrow"><div class="stat"><div class="k">${esc(t("hist.now"))}</div><div class="v" style="font-size:19px">${last[1]} <small>/</small> ${last[2]}<small>TX / RX</small></div></div>${cell("hist.min", mn)}${cell("hist.avg", av)}${cell("hist.max", mx)}</div>`;
-    })() : "";
-    return `<div class="toolbar"><select id="histSel" aria-label="${esc(t("hist.link"))}">${opts}</select><div class="seg" role="group" aria-label="${esc(t("hist.range"))}">${seg}</div>
-      <span style="margin-left:auto;display:flex;gap:8px"><button class="btn sm" data-act="history-csv">${icon("download")}<span>${esc(t("hist.csv"))}</span></button>
-      <button class="btn sm" data-act="clear-history">${icon("trash")}<span>${esc(t("btn.clear"))}</span></button></span></div>
-      <div class="card chart-card">${body}${stats}</div>`;
+    const h = historyView();
+    if (!h) return `<h1>${t("hist.none")}</h1><p class="lede">${t("hist.none.s")}</p>`;
+    const { points } = h, warn = S.settings.warnBelowMbps;
+    const pick = `<select data-pick="link" aria-label="${t("hist.link")}">${h.keys.map(k => { const [x, y] = h.orient(k); return `<option value="${esc(k)}" ${k === histKey ? "selected" : ""}>${esc(nameOf(x))} – ${esc(nameOf(y))}</option>`; }).join("")}</select>`;
+    const seg = `<div class="seg" role="group" aria-label="${t("hist.range")}">${RANGES.map(([id]) => `<button type="button" ${act("range", { range: id })} aria-pressed="${id === histRange}">${t("hist." + id)}</button>`).join("")}</div>`;
+    const enough = points.length >= 2;
+    let stats = "";
+    if (enough) {
+      const n = points.reduce((s, p) => s + p.n, 0), down = points.reduce((s, p) => s + p.down, 0), up = Math.max(1, n - down), last = points[points.length - 1];
+      const mean = k => points.reduce((s, p) => s + p[k] * (p.n - p.down), 0) / up;
+      const line = (k, c, label) => `<tr><td><span class="legend" style="color:inherit"><span><i style="--c:var(--${c})"></i>${label}</span></span></td><td>${num(last[k])}</td><td>${num(mean(k))}</td><td>${num(Math.min(...points.map(p => p[k + "Min"])))}</td><td>${num(Math.max(...points.map(p => p[k + "Max"])))}</td></tr>`;
+      const live = points.filter(p => p.n > p.down), low = live.map(p => Math.min(p.tx, p.rx)), m = low.reduce((s, v) => s + v, 0) / Math.max(1, low.length);
+      const swing = Math.sqrt(low.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, low.length));
+      const under = live.filter(p => Math.min(p.tx, p.rx) < warn).reduce((s, p) => s + p.n - p.down, 0) / up * 100;
+      stats = `<div><table><thead><tr><th>${unit()}</th><th>${t("hist.now")}</th><th>${t("hist.avg")}</th><th>${t("hist.min")}</th><th>${t("hist.max")}</th></tr></thead><tbody>${line("tx", "tx", t("board.send"))}${line("rx", "rx", t("board.recv"))}</tbody></table>
+        <ul class="said-list"><li>${t("hist.up", down ? Math.min(99.9, 100 - down / n * 100).toLocaleString(lang(), { maximumFractionDigits: 1 }) : 100, n)}</li>${live.length ? `<li>${t("hist.swing", speed(swing))}</li>` : ""}${under >= 1 ? `<li>${t("hist.under", speed(warn), Math.round(under))}</li>` : ""}</ul></div>`;
+    }
+    const bands = points.some(p => p.n > 1);
+    const legend = `<div class="legend"><span><i style="--c:var(--tx)"></i>${t("board.send")}</span><span><i style="--c:var(--rx)"></i>${t("board.recv")}</span>${bands ? `<span><i class="band" style="--c:var(--ink)"></i>${t("hist.band")}</span>` : ""}<span><i class="dash" style="--c:var(--bad)"></i>${t("board.warn", speed(warn))}</span></div>`;
+    const notes = `<div><h2>${t("note.t")}</h2><p class="soft">${t("note.s")}</p><form class="inline" data-form="note"><input class="field" name="text" maxlength="120" required placeholder="${t("note.ph")}" aria-label="${t("note.t")}" autocomplete="off"><button class="btn">${t("note.add")}</button></form>
+      ${h.notes.length ? `<ul class="notes">${h.notes.map(n => `<li><span class="n">${n.n}</span><span class="txt">${esc(n.text)}</span><time>${new Date(n.ts).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit" })}</time><button type="button" class="btn quiet only" ${act("note-delete", { id: n.id })} aria-label="${esc(t("btn.delete") + ": " + n.text)}" title="${t("btn.delete")}">${icon("x")}</button></li>`).join("")}</ul>` : `<p class="soft" style="margin-top:.75rem">${t("note.empty")}</p>`}</div>`;
+    return `<div class="head"><h1>${t("hist.t")}</h1><div class="row">${pick}${seg}</div></div>
+      <div class="chartbox">${legend}${enough ? `<div class="chart" id="chart" data-v="${points.length}/${points[points.length - 1].t}/${h.notes.length}/${unit()}/${warn}"></div>` : `<p style="padding:4rem 0;text-align:center">${t("hist.few")}</p>`}</div>
+      <div class="under"><div class="row soft">${S.settings.logHistory ? "" : `${t("hist.keep")} <button type="button" class="link" ${act("set", { key: "logHistory", val: "true" })}>${t("hist.keepBtn")}</button>`}</div><div class="row">${button("history-csv", t("hist.csv"), {}, "quiet")}${careful("clear-history", t("hist.clear"), t("hist.clearQ"))}</div></div>
+      <div class="below">${stats}${notes}</div>`;
   }
 
-  // ----- settings
+  function drawChart() {
+    const el = $("#chart"), h = el && historyView(); if (!h || h.points.length < 2) return;
+    Charts.history(el, h.points, { from: h.from, to: h.to, axis: axisTo, warn: S.settings.warnBelowMbps, notes: h.notes.map(n => ({ n: n.n, t: Math.max(h.from, n.ts) })), fmt: num, unit: unit(), names: [t("board.send"), t("board.recv")], lang: lang(), label: esc(`${t("hist.t")}: ${nameOf(h.a)} – ${nameOf(h.b)}`) });
+  }
+
+  // ---------------------------------------------------------------- page: settings
+  const SWATCH = { graphite: ["#2B3034", "#E4E8E7"], blue: ["#1F5FA8", "#8DC1F2"], green: ["#1F6E3A", "#86CF98"], orange: ["#8E4A20", "#E3A173"], violet: ["#5B4A9C", "#BFB2F2"], pink: ["#A32D62", "#F0A0C0"] };
+  const rangeText = (key, v) => key === "intervalSec" ? v + " s" : key === "warnBelowMbps" ? speed(v) : +v === 1 ? t("set.scans1") : t("set.scans", v);
+
   function pageSettings() {
-    const s = S.settings;
-    const sw = (key, checked) => `<label class="switch"><input type="checkbox" data-set="${key}" ${checked ? "checked" : ""}><i></i></label>`;
-    const row = (title, desc, ctl) => `<div class="setting"><div class="l"><b>${esc(title)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</div>${ctl}</div>`;
-    const seg = (key, items, cur) => `<div class="seg">${items.map(([v, label]) => `<button class="${cur === v ? "on" : ""}" data-act="set" data-key="${key}" data-val="${v}">${esc(label)}</button>`).join("")}</div>`;
-    const accents = ["teal", "blue", "violet", "green", "orange", "pink"].map(a => {
-      const c = { teal: "#14b8c7", blue: "#3b82f6", violet: "#8b5cf6", green: "#22c55e", orange: "#f97316", pink: "#ec4899" }[a];
-      return `<button class="${s.accent === a ? "on" : ""}" style="background:${c}" data-act="set" data-key="accent" data-val="${a}" aria-label="${a}"></button>`;
-    }).join("");
-    const range = (key, min, max, val, unit) => `<div class="range"><input type="range" data-set="${key}" min="${min}" max="${max}" value="${val}"><output>${val} ${unit}</output></div>`;
-    const kbd = k => `<span class="kbd">${k}</span>`;
-    return `<div class="sections">
-      <div class="card section"><h3>${esc(t("set.appearance"))}</h3><p>${esc(t("set.appearance.d"))}</p>
-        ${row(t("set.theme"), "", seg("theme", [["system", t("set.theme.system")], ["light", t("set.theme.light")], ["dark", t("set.theme.dark")]], s.theme))}
-        ${row(t("set.accent"), "", `<div class="swatches">${accents}</div>`)}
-        ${row(t("set.language"), t("set.language.note"), seg("language", [["auto", "Auto"], ["en", "English"], ["hr", "Hrvatski"]], s.language))}
-        ${row(t("set.motion"), t("set.motion.d"), sw("reduceMotion", s.reduceMotion))}</div>
-      <div class="card section"><h3>${esc(t("set.scanning"))}</h3><p>${esc(t("set.scanning.d"))}</p>
-        ${row(t("set.auto"), t("set.auto.d"), sw("autoRefresh", s.autoRefresh))}
-        ${row(t("set.interval"), "", range("intervalSec", 3, 120, s.intervalSec, "s"))}
-        ${row(t("set.warn"), t("set.warn.d"), range("warnBelowMbps", 10, 300, s.warnBelowMbps, "Mbps"))}
-        ${row(t("set.notify"), t("set.notify.d"), sw("notify", s.notify))}</div>
-      <div class="card section"><h3>${esc(t("set.system"))}</h3><p>${esc(t("set.system.d"))}</p>
-        ${row(t("set.tray"), t("set.tray.d"), sw("minimizeToTray", s.minimizeToTray))}
-        ${row(t("set.startup"), t("set.startup.d"), sw("startWithWindows", s.startWithWindows))}
-        ${row(t("set.top"), t("set.top.d"), sw("alwaysOnTop", s.alwaysOnTop))}
-        ${row(t("set.log"), t("set.log.d"), sw("logHistory", s.logHistory))}
-        ${row(t("btn.openFolder"), "", `<button class="btn sm" data-act="open-folder">${esc(t("btn.openFolder"))}</button>`)}</div>
-      <div class="card section"><h3>${esc(t("set.tools"))}</h3><p>${esc(t("set.tools.d"))}</p>
-        ${row(t("set.sniff"), t("set.sniff.d"), sw("sniff", S.sniffing))}
-        ${row(t("set.ui"), t("set.ui.d"), sw("classicUi", s.ui === "classic"))}
-        ${row(t("set.testNotify"), t("set.testNotify.d"), `<button class="btn sm" data-act="test-notify">${icon("bell")}<span>${esc(t("set.testNotify"))}</span></button>`)}
-        ${row(t("set.diag"), t("set.diag.d"), `<span style="display:flex;gap:8px"><button class="btn sm" data-act="copy-diag">${icon("copy")}<span>${esc(t("btn.copy"))}</span></button><button class="btn sm" data-act="save-diag">${icon("file")}<span>${esc(t("btn.save"))}</span></button></span>`)}
-        ${row(t("set.reset"), t("set.reset.d"), `<button class="btn sm" data-act="reset-settings">${icon("trash")}<span>${esc(t("set.reset"))}</span></button>`)}</div>
-      <div class="card section"><h3>${esc(t("set.shortcuts"))}</h3><p></p>
-        ${[[`${kbd("F5")} ${kbd("R")}`, t("sc.scan")], [`${kbd("1")}–${kbd("4")}`, t("sc.pages")], [kbd("L"), t("sc.log")], [kbd("?"), t("sc.help")]].map(([k, v]) => row(v, "", `<span>${k}</span>`)).join("")}</div>
-    </div>`;
+    const s = S.settings, dark = document.documentElement.dataset.theme === "dark";
+    const opt = (label, ctl, desc = "", cls = "") => `<div class="opt ${cls}"><div>${label}${desc ? `<div class="d">${desc}</div>` : ""}</div><div class="ctl">${ctl}</div></div>`;
+    const sw = (key, label, desc, cls) => opt(`<label for="s-${key}">${t(label)}</label>`, `<span class="rocker"><input type="checkbox" role="switch" id="s-${key}" data-set="${key}" ${(key === "sniff" ? S.sniffing : key === "classicUi" ? s.ui === "classic" : s[key]) ? "checked" : ""}><i></i></span>`, desc && t(desc), cls);
+    const seg = (key, items) => `<div class="seg" role="group">${items.map(([v, label]) => `<button type="button" ${act("set", { key, val: v })} aria-pressed="${String(s[key]) === String(v)}">${label}</button>`).join("")}</div>`;
+    const range = (key, label, min, max, step, desc, cls) => opt(`<label for="s-${key}">${t(label)}</label>`, `<input type="range" id="s-${key}" data-set="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}"><output>${rangeText(key, s[key])}</output>`, desc && t(desc), cls);
+    const time = (key, label) => `<input type="time" class="field" data-set="${key}" value="${s[key]}" aria-label="${t(label)}">`;
+    const group = (title, rows) => `<section class="group"><h2>${t(title)}</h2><div>${rows.join("")}</div></section>`;
+    const off = s.notify ? "sub" : "sub dim", keys = (...k) => k.map(x => `<kbd>${x}</kbd>`).join(" ");
+    return `<h1 style="margin-bottom:1rem">${t("set.t")}</h1>
+      ${group("set.look", [
+      opt(t("set.theme"), seg("theme", ["system", "light", "dark"].map(v => [v, t("set.theme." + v)]))),
+      opt(t("set.accent"), `<div class="dots">${Object.entries(SWATCH).map(([a, c]) => `<button type="button" style="--c:${c[dark ? 1 : 0]}" ${act("set", { key: "accent", val: a })} aria-pressed="${s.accent === a}" aria-label="${t("accent." + a)}" title="${t("accent." + a)}"></button>`).join("")}</div>`),
+      opt(t("set.text"), seg("textSize", [90, 100, 115, 130, 150].map(v => [v, v + "%"]))),
+      opt(t("set.language"), seg("language", [["auto", t("set.language.auto")], ["en", "English"], ["hr", "Hrvatski"]])),
+      opt(t("set.unit"), seg("unit", [["mbps", "Mbps"], ["mbs", "MB/s"]]), t("set.unit.d")),
+      sw("hideMacs", "set.hideMacs", "set.hideMacs.d"), sw("reduceMotion", "set.motion")])}
+      ${group("set.scan", [
+      sw("autoRefresh", "set.auto"), range("intervalSec", "set.interval", 3, 120, 1, "", s.autoRefresh ? "sub" : "sub dim"),
+      range("keepMissing", "set.keep", 1, 20, 1, "set.keep.d"), sw("logHistory", "set.log", "set.log.d")])}
+      ${group("set.notices", [
+      range("warnBelowMbps", "set.warn", 10, 300, 5), sw("notify", "set.notify", "set.notify.d"), sw("notifyDevices", "set.nDev", "", off), sw("notifyLinks", "set.nLink", "", off),
+      range("confirmScans", "set.confirm", 1, 5, 1, "set.confirm.d", off), sw("quietHours", "set.quiet", "set.quiet.d", off),
+      s.quietHours ? opt(t("set.quiet.from"), `${time("quietFrom", "set.quiet.from")} ${t("set.quiet.to")} ${time("quietTo", "set.quiet.to")}`, "", off) : "",
+      opt(t("set.test"), button("test-notify", t("set.testBtn")), "", off)])}
+      ${group("set.win", [
+      sw("minimizeToTray", "set.tray", "set.tray.d"), sw("trayNumber", "set.trayNo", "set.trayNo.d"), sw("startWithWindows", "set.startup"), sw("alwaysOnTop", "set.top"),
+      opt(t("set.folder"), button("open-folder", t("btn.openFolder")))])}
+      ${group("set.help", [
+      opt(t("set.diag"), button("copy-diag", t("btn.copy")) + button("save-diag", t("btn.save")), t("set.diag.d")), sw("sniff", "set.sniff", "set.sniff.d"), sw("classicUi", "set.classic", "set.classic.d"),
+      opt(t("set.reset"), careful("reset-settings", t("set.reset"), t("set.resetQ")), t("set.reset.d"))])}
+      ${group("set.keys", SHORTCUTS.map(([k, label]) => opt(t(label), keys(...k))))}`;
   }
+  const SHORTCUTS = [[["F5", "R"], "sc.scan"], [["1", "2", "3", "4", "5"], "sc.pages"], [["Ctrl K", "/"], "sc.palette"], [["L"], "sc.log"], [["M"], "sc.mini"], [["?"], "sc.help"]];
 
-  // ----- about
+  // ---------------------------------------------------------------- page: about
   function pageAbout() {
-    const lic = [["SharpPcap 6.3.0", "MIT"], ["PacketDotNet 1.4.7", "MPL-2.0 (unmodified)"], ["Microsoft.Web.WebView2", "BSD-style (Microsoft)"], [".NET 8 runtime", "MIT"], ["Npcap", "not bundled, install it yourself"]];
-    return `<div class="card about-hero">${LOGO}<div><h2>Powerline Tool</h2><div class="muted">${esc(t("about.tag"))} · ${esc(t("about.version", (S.app && S.app.version) || "–"))}</div>
-        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary" data-act="check-updates">${icon("refresh")}<span>${esc(t("btn.checkUpdates"))}</span></button>
-        <button class="btn" data-act="open" data-url="https://github.com/TheFullyNormalWorkindCoder/powerline-tool">${icon("link")}<span>${esc(t("about.github"))}</span></button>
-        <button class="btn" data-act="copy-diag" title="${esc(t("set.diag.d"))}">${icon("copy")}<span>${esc(t("set.diag"))}</span></button>
-        <button class="btn" data-act="open" data-url="https://github.com/TheFullyNormalWorkindCoder/powerline-tool/issues/new/choose">${esc(t("about.issues"))}</button></div></div></div>
-      <div class="sections"><div class="card section"><h3>${esc(t("about.unofficial"))}</h3><p>${esc(t("about.readonly"))}</p><p>${esc(t("about.privacy"))}</p></div>
-      <div class="card section"><h3>${esc(t("about.licenses"))}</h3><table class="lic">${lic.map(([n, l]) => `<tr><td>${esc(n)}</td><td class="muted">${esc(l)}</td></tr>`).join("")}</table></div></div>`;
+    const lic = [["SharpPcap 6.3.0", "MIT"], ["PacketDotNet 1.4.7", "MPL-2.0"], ["Microsoft.Web.WebView2", "BSD (Microsoft)"], [".NET 8", "MIT"], ["Npcap", t("about.npcap")]];
+    return `<div class="about">${Charts.socket("here", 112)}<div><h1>Powerline Tool</h1><p class="soft" style="margin:.2rem 0 .9rem">${t("about.version", esc(S.app.version))}</p><p>${t("about.tag")} ${t("about.unofficial")}</p><p>${t("about.readonly")}</p><p>${t("about.privacy")}</p>
+      <div class="row" style="margin-top:1.1rem">${button("check-updates", t("btn.checkUpdates"))}${button("open", t("about.github"), { url: REPO })}${button("open", t("about.issues"), { url: REPO + "/issues/new/choose" })}</div></div></div>
+      <h2>${t("about.licenses")}</h2><table style="max-width:32rem;margin-top:.5rem"><tbody>${lic.map(([n, l]) => `<tr><td>${n}</td><td style="font-family:inherit;font-size:inherit">${l}</td></tr>`).join("")}</tbody></table>`;
   }
 
-  // ---------------------------------------------------------------- after render: animations + wiring
-  function afterPage() {
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      $$("#page .bar > i[data-w]").forEach(i => { i.style.width = i.dataset.w + "%"; });
-      $$("#page .gauge .val").forEach(c => { c.style.strokeDashoffset = c.dataset.target; });
-    }));
-    const dur = (S.settings.reduceMotion ? 0 : 900);
-    $$("#page [data-count]").forEach(el => {
-      const to = +el.dataset.count, from = +el.dataset.from || 0, key = el.dataset.key;
-      const small = el.querySelector("small");
-      const set = v => { el.firstChild.nodeValue = Math.round(v); };
-      prevVals.set(key, to);
-      if (!dur || from === to) { set(to); return; }
-      const t0 = performance.now();
-      const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); set(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-      void small;
-    });
-    const hs = $("#histSel");
-    if (hs) hs.addEventListener("change", () => { histLink = hs.value; render(); });
-    const chartHost = $("#page .chart-host");
-    if (chartHost && page === "history") {
-      const keys = histPairs();
-      if (keys.length) {
-        const all = S.history[histLink] || [];
-        const lim = { "1m": 60e3, "5m": 300e3, "30m": 1800e3, all: Infinity }[histRange];
-        const cutoff = all.length ? all[all.length - 1][0] - lim : 0;
-        const samples = lim === Infinity ? all : all.filter(s => s[0] >= cutoff);
-        if (samples.length >= 2) Charts.history(samples, { warn: S.settings.warnBelowMbps, label: "" }).attach(chartHost);
-      }
+  // ---------------------------------------------------------------- mini window
+  function pageMini() {
+    const all = links();
+    const rows = all.map(l => `<div class="mini-run"><div class="who"><span class="name">${esc(linkName(l))}</span><small class="mark ${l.down ? "down" : quality(l.min)}">${t("q." + (l.down ? "down" : quality(l.min)))}</small></div>${l.down ? "" : `<div class="v"><span style="--c:var(--tx)" title="${t("board.send")}">${num(l.tx)}</span><span style="--c:var(--rx)" title="${t("board.recv")}">${num(l.rx)}</span></div>`}</div>`).join("");
+    return `${rows || `<p>${t(S.devices.length ? "v.alone.t" : "empty.t")}</p>`}<div class="mini-foot"><span class="soft">${agoTag(S.lastScan)}</span><div class="row">${button("scan", t("btn.scan"))}${button("mini", t("btn.full"))}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- frame around the pages
+  function renderFrame() {
+    const s = S.settings;
+    put("#bar", `<div class="brand">${Charts.socket("here", 30)}</div>
+      <nav class="tabs">${PAGES.map(p => `<button type="button" class="tab" ${act("page", { page: p })} ${page === p ? 'aria-current="page"' : ""}>${t("nav." + p)}</button>`).join("")}</nav>
+      <div class="right"><button type="button" class="btn quiet" ${act("palette")} title="${t("btn.search")} (Ctrl K)" aria-label="${t("btn.search")}">${icon("search")}</button>
+        <button type="button" class="btn quiet" ${act("mini")} title="${t("btn.mini")} (M)" aria-label="${t("btn.mini")}">${icon("mini")}</button>
+        <button type="button" class="btn" ${act("auto")} title="${s.autoRefresh ? t("btn.pause.t") : t("btn.resume.t", s.intervalSec)}" aria-label="${s.autoRefresh ? t("btn.pause.t") : t("btn.resume.t", s.intervalSec)}">${icon(s.autoRefresh ? "pause" : "play")}<span>${t(s.autoRefresh ? "btn.pause" : "btn.resume")}</span></button>
+        <button type="button" class="btn main" ${act("scan")} ${S.scanning ? "disabled" : ""}>${t(S.scanning ? "btn.scanning" : "btn.scan")}</button></div>`);
+    $("#earth").classList.toggle("on", S.scanning);
+    put("#status", `<span id="clock"></span><span class="grow">${S.nics.length ? t("status.cards", S.nics.map(n => esc(n) + (S.nicSpeeds && S.nicSpeeds[n] ? ` (${S.nicSpeeds[n]} Mbps)` : "")).join(", ")) : ""}</span>
+      ${S.app.demo ? `<span>${t("status.demo")}</span>` : ""}<button type="button" ${act("activity")} aria-expanded="${activityOpen}">${t("btn.activity")}</button><button type="button" ${act("page", { page: "about" })}>${t("nav.about")}</button>`);
+    const w = S.warnings, note = (k, ...a) => `<div class="banner">${icon("alert")}<p><b>${t(`warn.${k}.t`)}</b> ${t(`warn.${k}.d`, ...a)}</p>${k === "npcap" ? button("open", t("empty.npcap"), { url: "https://npcap.com" }) : ""}</div>`;
+    put("#banners", (w.includes("npcap_missing") ? note("npcap") : "") + (w.includes("tpplc_running") ? note("tpplc") : "")
+      + (!S.devices.length && w.includes("no_nic") ? note("no_nic") : "") + (!S.devices.length && w.includes("no_reply") ? note("no_reply", S.skipped.map(esc).join(", ") || t("warn.none")) : ""));
+  }
+
+  function renderActivity() {
+    const el = $("#activity"); el.hidden = !activityOpen; if (!activityOpen) return;
+    const ev = [...S.events].reverse();
+    put("#activity", `<div><h2>${t("act.events")}</h2>${ev.length ? `<ul>${ev.map(e => `<li><time>${new Date(e.ts).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit" })}</time><span>${esc(eventText(e))}</span></li>`).join("")}</ul>` : `<p class="soft">${t("act.none")}</p>`}</div><div><h2>${t("act.log")}</h2><pre></pre></div>`);
+    const pre = $("pre", el); pre.textContent = logLines.slice(-200).join("\n"); pre.parentElement.scrollTop = pre.parentElement.scrollHeight;
+  }
+
+  /** Replaces the content only when it changed, and puts the keyboard focus back where it was. */
+  function put(sel, html) {
+    const el = $(sel); if (el._html === html) return false;
+    const f = document.activeElement, had = f && el.contains(f) ? JSON.stringify(f.dataset) : null;
+    el._html = html; el.innerHTML = html;
+    if (had && had !== "{}") { const again = $$("button, input, select", el).find(b => JSON.stringify(b.dataset) === had); if (again) again.focus({ preventScroll: true }); }
+    return true;
+  }
+
+  const VIEWS = { devices: pageDevices, finder: pageFinder, map: pageMap, history: pageHistory, settings: pageSettings, about: pageAbout };
+
+  function render(force) {
+    if (!S) return;
+    look(); renderFrame(); renderActivity();
+    // Never pull a field or a slider out from under the user; the page catches up when they are done.
+    const f = document.activeElement, typing = f && $("#page").contains(f) && (f.tagName === "SELECT" || (f.tagName === "INPUT" && !/checkbox|range/.test(f.type)));
+    if (!force && (typing || pointerDown)) { waiting = true; tick(); return; }
+    waiting = false;
+    const changed = put("#page", (S.app.mini ? pageMini : VIEWS[page])());
+    if (changed) {
+      const bars = $$("#page i[data-w]");
+      bars.forEach(b => { const w = widths.get(b.dataset.key); b.style.width = (w ?? 0) + "%"; b.nextElementSibling.style.left = (w ?? 0) + "%"; });
+      if (bars.length) { void $("#page").offsetWidth; bars.forEach(b => { const w = b.dataset.w; widths.set(b.dataset.key, w); b.style.width = w + "%"; b.nextElementSibling.style.left = w + "%"; }); }
+      drawChart();
     }
-    $$("#page input[type=range]").forEach(r => r.addEventListener("input", () => {
-      const o = r.parentElement.querySelector("output");
-      o.textContent = r.value + " " + (r.dataset.set === "intervalSec" ? "s" : "Mbps");
-    }));
+    drawPlan(); tick();
   }
+  new ResizeObserver(() => { if (S && !plan.drag) { drawChart(); drawPlan(); } }).observe($("#main"));
+  document.addEventListener("focusout", () => setTimeout(() => { if (waiting) render(); }, 0));
 
-  // ---------------------------------------------------------------- drawer
-  function renderDrawer() {
-    const d = $("#drawer");
-    d.classList.toggle("open", drawerOpen);
-    const events = (S.events || []).slice().reverse();
-    const feed = events.length ? events.map(e => `<div class="feed-item ${eventTone(e)}"><time>${new Date(e.ts).toLocaleTimeString()}</time><span>${esc(eventText(e))}</span></div>`).join("")
-      : `<div class="muted" style="padding:6px 0">${esc(t("drawer.noevents"))}</div>`;
-    d.innerHTML = `<div class="col"><h4>${esc(t("drawer.events"))}<button class="icon-btn" data-act="drawer" aria-label="${esc(t("btn.close"))}">${icon("x")}</button></h4>${feed}</div>
-      <div class="col"><h4>${esc(t("drawer.log"))}</h4><pre class="log">${esc(logLines.slice(-200).join("\n"))}</pre></div>`;
-    const pre = d.querySelector("pre"); if (pre) pre.parentElement.scrollTop = pre.parentElement.scrollHeight;
+  function look() {
+    const s = S.settings, th = params.get("theme") || s.theme, root = document.documentElement;
+    root.dataset.theme = th === "dark" || (th === "system" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    root.dataset.accent = params.get("accent") || s.accent;
+    root.lang = lang(); root.style.fontSize = 16 * s.textSize / 100 + "px";
+    fit();
+    document.body.classList.toggle("reduce-motion", s.reduceMotion); document.body.classList.toggle("mini", S.app.mini);
   }
-
-  function showHelp() {
-    const ov = $("#overlay");
-    const rows = [["F5 / R", t("sc.scan")], ["1 – 4", t("sc.pages")], ["Ctrl+K  /  /", t("btn.palette")], ["L", t("sc.log")], ["?", t("sc.help")], ["Esc", t("btn.close")]];
-    ov.innerHTML = `<div class="modal" role="dialog" aria-label="${esc(t("set.shortcuts"))}"><h3>${esc(t("set.shortcuts"))}</h3>${rows.map(([k, v]) => `<div class="krow"><span>${esc(v)}</span><span class="kbd">${esc(k)}</span></div>`).join("")}</div>`;
-    ov.hidden = false;
+  function fit() {
+    const rem = innerWidth / parseFloat(document.documentElement.style.fontSize || 16), c = document.documentElement.classList;
+    c.toggle("mid", rem <= 62); c.toggle("small", rem <= 48);
   }
+  addEventListener("resize", fit);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render());
 
-  // ---------------------------------------------------------------- events
-  function setSetting(key, val) {
-    S.settings[key] = val;
-    send("settings", { settings: { [key]: val } });
-    render();
+  /** Once a second: everything that only changes because time passes. */
+  function tick() {
+    if (!S) return;
+    $$("[data-ago]").forEach(e => { e.textContent = ago(+e.dataset.ago); });
+    const c = $("#clock"); if (!c) return;
+    const next = S.nextScanAt && S.settings.autoRefresh ? Math.max(0, Math.ceil((S.nextScanAt - Date.now()) / 1000)) : null;
+    c.textContent = S.scanning ? t("status.scanning") : !S.lastScan ? t("status.never") : t("status.updated", ago(S.lastScan)) + (next != null && page !== "finder" ? ", " + t("status.next", next) : "");
   }
+  setInterval(tick, 1000);
 
-  document.addEventListener("click", ev => {
-    const el = ev.target.closest("[data-act]");
-    if (!el) { if (ev.target.id === "overlay") $("#overlay").hidden = true; return; }
-    const act = el.dataset.act;
-    switch (act) {
-      case "page": page = el.dataset.page; render(); $("#page").focus({ preventScroll: true }); $(".main").scrollTop = 0; break;
-      case "scan": send("scan"); break;
-      case "drawer": drawerOpen = !drawerOpen; renderRail(); renderDrawer(); break;
-      case "copy": send("copy", { text: el.dataset.text }); toast("good", t("toast.copied"), el.dataset.text); break;
-      case "toggle": { const m = el.dataset.mac; openCards.has(m) ? openCards.delete(m) : openCards.add(m); el.closest(".dev").classList.toggle("open"); break; }
-      case "history-for": { const k = histPairs().find(k => k.split("|").includes(el.dataset.mac)); if (k) histLink = k; page = "history"; render(); break; }
-      case "rename": startRename(el.dataset.mac, el.closest(".dev-name")); break;
-      case "range": histRange = el.dataset.range; render(); break;
-      case "clear-history": send("clearHistory"); break;
-      case "set": { const k = el.dataset.key; setSetting(k, el.dataset.val); break; }
-      case "open": send("open", { url: el.dataset.url }); break;
-      case "open-folder": send("openFolder"); break;
-      case "check-updates": send("checkUpdates"); break;
-      case "export": send("export", { format: el.dataset.format }); break;
-      case "sort": devSort = el.dataset.sort; render(); break;
-      case "expand-all": S.devices.forEach(d => openCards.add(d.mac)); $$(".dev").forEach(c => c.classList.add("open")); break;
-      case "collapse-all": openCards.clear(); $$(".dev").forEach(c => c.classList.remove("open")); break;
-      case "copy-summary": send("copy", { text: summaryText() }); toast("good", t("toast.copied"), t("tools.copySummary")); break;
-      case "copy-diag": send("copy", { text: diagnosticsText() }); toast("good", t("toast.copied"), t("set.diag")); break;
-      case "save-diag": send("saveText", { filename: "powerline-diagnostics.txt", filter: "Text|*.txt", content: diagnosticsText() }); break;
-      case "history-csv": saveHistoryCsv(); break;
-      case "auto": setSetting("autoRefresh", !S.settings.autoRefresh); break;
-      case "theme": setSetting("theme", nextTheme()); break;
-      case "pin": setSetting("alwaysOnTop", !S.settings.alwaysOnTop); break;
-      case "palette": openPalette(); break;
-      case "test-notify": send("testNotification"); break;
-      case "reset-settings": send("resetSettings"); break;
+  // ---------------------------------------------------------------- toasts and events
+  function toast(kind, title, text, action) {
+    const el = document.createElement("div"); el.className = "toast " + kind;
+    el.innerHTML = `${icon(kind === "bad" || kind === "warn" ? "alert" : "check")}<div><b>${esc(title)}</b>${text ? `<div>${esc(text)}</div>` : ""}${action ? `<button type="button" class="link" ${act("open", { url: action.url })}>${action.label}</button>` : ""}</div>`;
+    $("#toasts").append(el); while ($("#toasts").children.length > 4) $("#toasts").firstChild.remove();
+    setTimeout(() => el.remove(), action ? 15000 : 5000);
+  }
+  const KINDS = { DeviceAppeared: "ev.appeared", DeviceLost: "ev.lost", LinkLow: "ev.low", LinkDown: "ev.down", LinkRecovered: "ev.recovered" };
+  const eventText = e => e.kind === "LinkDown" ? t("ev.down", nameOf(e.mac), nameOf(e.peer)) : e.peer ? t(KINDS[e.kind], nameOf(e.mac), nameOf(e.peer), speed(e.mbps)) : t(KINDS[e.kind], nameOf(e.mac));
+  const isBad = e => /Lost|Low|Down/.test(e.kind);
+
+  // ---------------------------------------------------------------- text for the clipboard
+  function summaryText() {
+    const out = [`Powerline Tool ${S.app.version}, ${new Date().toLocaleString(lang())}`];
+    for (const l of links()) out.push(l.down ? `${nameOf(l.a)} – ${nameOf(l.b)}: ${t("board.nolink")}` : `${nameOf(l.a)} – ${nameOf(l.b)}: TX ${num(l.tx)}, RX ${num(l.rx)} ${unit()} (${t("q." + quality(l.min))})`);
+    for (const d of S.devices) out.push(`${d.name}: ${macText(d.mac)}${d.firmware ? ", " + d.firmware : ""}`);
+    return out.join("\n");
+  }
+  /** What to paste into a GitHub issue. In English, and MAC addresses keep only the manufacturer part. */
+  function diagnosticsText() {
+    const mask = s => s.replace(/((?:[0-9A-Fa-f]{2}[:-]){3})(?:[0-9A-Fa-f]{2}[:-]){2}[0-9A-Fa-f]{2}/g, "$1xx:xx:xx"), s = S.settings;
+    const out = [`Powerline Tool ${S.app.version}${S.app.demo ? " (demo)" : ""}`, `UI language: ${lang()}, system: ${navigator.language}`,
+      `Network cards used: ${S.nics.map(n => `${n} ${(S.nicSpeeds || {})[n] || "?"} Mbps`).join(", ") || "-"}`, `Skipped: ${S.skipped.join("; ") || "-"}`, `Warnings: ${S.warnings.join(", ") || "-"}`,
+      `Last scan: ${S.lastScan ? new Date(S.lastScan).toISOString() : "-"}, auto-scan: ${s.autoRefresh ? s.intervalSec + " s" : "off"}`, `Adapters: ${S.devices.length}`];
+    for (const d of S.devices) {
+      out.push(`- ${d.mac}${d.local ? " local" : ""}${d.stale ? " stale" : ""} fw=${d.firmware || "-"} tei=${d.tei} role=${d.role || "-"}`);
+      for (const l of d.links) out.push(`    -> ${l.peer} TX ${l.tx} RX ${l.rx}`);
     }
-  });
-
-  function saveHistoryCsv() {
-    if (!histLink || !(S.history || {})[histLink]) return;
-    const [a, b] = histLink.split("|");
-    const rows = ["time,from,to,tx_mbps,rx_mbps", ...S.history[histLink].map(s => `${new Date(s[0]).toISOString()},${a},${b},${s[1]},${s[2]}`)];
+    // Log lines carry whole frames as hex, addresses and network ID included, so those are cut out altogether.
+    return mask([...out, "", "Log (last lines):", ...logLines.slice(-25).map(x => x.replace(/[0-9A-Fa-f]{24,}/g, "<frame>"))].join("\n"));
+  }
+  function historyCsv() {
+    const h = historyView(); if (!h) return;
+    const rows = ["time,from,to,tx_mbps,rx_mbps", ...h.points.map(p => [new Date(p.t).toISOString(), h.a, h.b, p.tx, p.rx].join(","))];
     send("saveText", { filename: "powerline-history.csv", filter: "CSV|*.csv", content: rows.join("\r\n") + "\r\n" });
   }
 
-  // ---------------------------------------------------------------- command palette (Ctrl+K)
-  function commands() {
-    const go = p => () => { page = p; render(); };
-    return [
-      ["refresh", t("btn.scan"), "F5", () => send("scan")],
-      ["devices", t("nav.devices"), "1", go("devices")], ["map", t("nav.map"), "2", go("map")], ["history", t("nav.history"), "3", go("history")],
-      ["settings", t("nav.settings"), "4", go("settings")], ["info", t("nav.about"), "", go("about")],
-      [themeIcon(), t("cmd.theme"), "", () => setSetting("theme", nextTheme())],
-      [S.settings.autoRefresh ? "pause" : "play", S.settings.autoRefresh ? t("btn.pause") : t("btn.resume"), "", () => setSetting("autoRefresh", !S.settings.autoRefresh)],
-      ["pin", t("btn.pin"), "", () => setSetting("alwaysOnTop", !S.settings.alwaysOnTop)],
-      ["copy", t("tools.copySummary"), "", () => { send("copy", { text: summaryText() }); toast("good", t("toast.copied")); }],
-      ["copy", t("set.diag"), "", () => { send("copy", { text: diagnosticsText() }); toast("good", t("toast.copied")); }],
-      ["download", t("cmd.exportCsv"), "", () => send("export", { format: "csv" })], ["download", t("cmd.exportJson"), "", () => send("export", { format: "json" })],
-      ["list", t("btn.logs"), "L", () => { drawerOpen = !drawerOpen; renderRail(); renderDrawer(); }],
-      ["file", t("btn.openFolder"), "", () => send("openFolder")], ["refresh", t("btn.checkUpdates"), "", () => send("checkUpdates")],
-      ["keyboard", t("set.shortcuts"), "?", () => showHelp()],
-    ];
-  }
+  // ---------------------------------------------------------------- actions
+  function set(key, val) { S.settings[key] = val; send("settings", { settings: { [key]: val } }); render(); }
+  function go(p) { page = p; asking = null; F.place = ""; render(true); $("#main").scrollTop = 0; finderScan(); }
+  function copy(text) { send("copy", { text }); toast("good", t("toast.copied")); }
+  const nextTheme = () => set("theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
-  function openPalette() {
-    palQuery = ""; palSel = 0;
-    const ov = $("#overlay");
-    ov.innerHTML = `<div class="palette" role="dialog" aria-label="${esc(t("btn.palette"))}"><input id="palIn" placeholder="${esc(t("cmd.placeholder"))}" autocomplete="off" spellcheck="false"><ul id="palList"></ul></div>`;
-    ov.hidden = false;
-    const input = $("#palIn");
-    input.focus();
-    input.addEventListener("input", () => { palQuery = input.value; palSel = 0; fillPalette(); });
-    input.addEventListener("keydown", e => {
-      const n = filteredCommands().length;
-      if (e.key === "ArrowDown") { palSel = (palSel + 1) % Math.max(1, n); fillPalette(); e.preventDefault(); }
-      else if (e.key === "ArrowUp") { palSel = (palSel - 1 + n) % Math.max(1, n); fillPalette(); e.preventDefault(); }
-      else if (e.key === "Enter") { runCommand(palSel); e.preventDefault(); }
-      else if (e.key === "Escape") { closeOverlay(); e.preventDefault(); }
-    });
-    fillPalette();
-  }
-  const filteredCommands = () => commands().filter(c => c[1].toLowerCase().includes(palQuery.trim().toLowerCase()));
-  function fillPalette() {
-    const list = filteredCommands();
-    $("#palList").innerHTML = list.length ? list.map((c, i) => `<li class="${i === palSel ? "sel" : ""}" data-i="${i}">${icon(c[0])}<span>${esc(c[1])}</span>${c[2] ? `<small>${esc(c[2])}</small>` : ""}</li>`).join("") : `<div class="none">${esc(t("cmd.none"))}</div>`;
-    $$("#palList li").forEach(li => li.addEventListener("click", () => runCommand(+li.dataset.i)));
-    const sel = $("#palList li.sel"); if (sel) sel.scrollIntoView({ block: "nearest" });
-  }
-  function runCommand(i) { const c = filteredCommands()[i]; closeOverlay(); if (c) c[3](); }
-  function closeOverlay() { const ov = $("#overlay"); ov.hidden = true; ov.innerHTML = ""; }
+  const ACTIONS = {
+    page: d => go(d.page),
+    scan: () => send("scan"),
+    auto: () => set("autoRefresh", !S.settings.autoRefresh),
+    palette: () => openPalette(),
+    mini: () => send("mini", { on: !S.app.mini }),
+    activity: () => { activityOpen = !activityOpen; renderFrame(); renderActivity(); tick(); },
+    toggle: d => { if (open.has(d.mac)) { open.delete(d.mac); if (renaming === d.mac) renaming = null; } else open.add(d.mac); render(true); },
+    rename: d => { renaming = d.mac; render(true); const i = $('[data-form="rename"] input'); i.focus(); i.select(); },
+    "rename-cancel": () => { renaming = null; render(true); },
+    copy: d => copy(d.text),
+    "copy-summary": () => copy(summaryText()),
+    "copy-diag": () => copy(diagnosticsText()),
+    "save-diag": () => send("saveText", { filename: "powerline-diagnostics.txt", filter: "Text|*.txt", content: diagnosticsText() }),
+    export: d => send("export", { format: d.format }),
+    "history-for": d => { histKey = d.key; go("history"); },
+    "find-for": d => { if (!F.run) F.mac = d.mac; go("finder"); },
+    "find-cancel": () => { F.run = null; render(true); },
+    "spot-delete": d => send("removeSpot", { id: d.id }),
+    router: () => { routerBusy = true; send("checkRouter"); render(); },
+    range: d => { histRange = d.range; render(true); },
+    "history-csv": () => historyCsv(),
+    "clear-history": () => send("clearHistory"),
+    "note-delete": d => send("removeNote", { id: d.id }),
+    "room-add": () => { plan.grew = true; const n = S.plan.rooms.length; send("putRoom", { name: t("plan.room") + " " + (n + 1), x: .36 + (n % 4) * .04, y: .3 + (n % 4) * .05, w: .26, h: .36 }); },
+    "room-delete": () => { const id = plan.sel; plan.sel = null; send("removeRoom", { id }); },
+    "plan-clear": () => { plan.sel = null; send("clearPlan"); },
+    set: d => set(d.key, d.key === "textSize" ? +d.val : d.val === "true" ? true : d.val),
+    open: d => send("open", { url: d.url }),
+    "open-folder": () => send("openFolder"),
+    "check-updates": () => send("checkUpdates"),
+    "test-notify": () => send("testNotification"),
+    "reset-settings": () => send("resetSettings"),
+  };
 
-  document.addEventListener("change", ev => {
-    const el = ev.target.closest("[data-set]");
-    if (!el) return;
-    const key = el.dataset.set;
-    if (key === "sniff") { send("sniff", { on: el.checked }); return; }
-    if (key === "classicUi") { setSetting("ui", el.checked ? "classic" : "web"); return; }
-    const val = el.type === "checkbox" ? el.checked : +el.value;
-    setSetting(key, val);
+  document.addEventListener("click", ev => {
+    if (ev.target.id === "overlay") return closeOverlay();
+    const el = ev.target.closest("[data-act]");
+    const name = el && el.dataset.act;
+    if (asking && name !== asking) { asking = null; if (!el) render(); }
+    if (!el || !S) return;
+    if (el.dataset.careful && asking !== name) { asking = name; render(true); return; }
+    asking = null; ACTIONS[name](el.dataset);
   });
 
-  function startRename(mac, box) {
-    const d = S.devices.find(x => x.mac === mac); if (!d) return;
-    const nm = box.querySelector(".nm");
-    const input = document.createElement("input");
-    input.value = d.name; input.maxLength = 40; input.setAttribute("aria-label", t("dev.rename"));
-    nm.replaceWith(input); input.focus(); input.select();
-    let done = false;
-    const finish = save => {
-      if (done) return; done = true;
-      if (save && input.value.trim() && input.value.trim() !== d.name) send("rename", { mac, name: input.value.trim() });
-      render();
+  document.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const f = ev.target, value = n => f.elements[n].value.trim();
+    document.activeElement.blur();
+    switch (f.dataset.form) {
+      case "rename": { const name = value("name"); renaming = null; if (name) send("rename", { mac: f.dataset.mac, name }); render(true); break; }
+      case "measure": if (value("place")) { F.run = { place: value("place"), tx: [], rx: [], lost: 0 }; F.seen = S.lastScan; render(true); finderScan(); } break;
+      case "note": if (value("text")) { send("addNote", { text: value("text") }); f.reset(); } break;
+      case "room": { const r = S.plan.rooms.find(r => r.id === plan.sel); if (r) { r.name = value("name"); send("putRoom", { id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h }); } plan.sel = null; render(true); break; }
+    }
+  });
+
+  document.addEventListener("input", ev => {
+    const el = ev.target;
+    if (el.type === "range") el.nextElementSibling.textContent = rangeText(el.dataset.set, el.value);
+    if (el.id === "fPlace") F.place = el.value;
+  });
+  document.addEventListener("change", ev => {
+    const el = ev.target, pick = el.dataset.pick, key = el.dataset.set;
+    if (pick === "sort") { sort = el.value; el.blur(); render(true); }
+    else if (pick === "link") { histKey = el.value; el.blur(); render(true); }
+    else if (pick === "finder") { F.mac = el.value; el.blur(); render(true); }
+    else if (key === "sniff") send("sniff", { on: el.checked });
+    else if (key === "classicUi") set("ui", el.checked ? "classic" : "web");
+    else if (key && (el.type !== "time" || el.value)) set(key, el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value);
+  });
+
+  // ---------------------------------------------------------------- command palette and shortcuts
+  let palSel = 0, palText = "", cameFrom = null;
+  function commands() {
+    const A = ACTIONS, s = S.settings;
+    return [
+      [t("btn.scan"), "F5", A.scan], ...PAGES.map((p, i) => [t("nav." + p), String(i + 1), () => go(p)]), [t("nav.about"), "", () => go("about")],
+      [t(s.autoRefresh ? "btn.pause.t" : "btn.resume.t", s.intervalSec), "", A.auto], [t(S.app.mini ? "btn.full" : "btn.mini"), "M", A.mini], [t("set.top"), "", () => set("alwaysOnTop", !s.alwaysOnTop)],
+      [t("cmd.theme"), "", nextTheme], [t("cmd.unit"), "", () => set("unit", mbs() ? "mbps" : "mbs")], [t("set.hideMacs"), "", () => set("hideMacs", !s.hideMacs)],
+      [t("router.run"), "", () => { go("devices"); A.router(); }], [t("tools.copy"), "", A["copy-summary"]], [t("tools.csv"), "", () => A.export({ format: "csv" })], [t("tools.json"), "", () => A.export({ format: "json" })],
+      [t("set.diag"), "", A["copy-diag"]], [t("btn.activity"), "L", A.activity], [t("btn.openFolder"), "", A["open-folder"]], [t("btn.checkUpdates"), "", A["check-updates"]], [t("sc.help"), "?", showKeys],
+    ];
+  }
+  const fold = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  const found = () => commands().filter(c => fold(palText).split(/\s+/).every(w => fold(c[0]).includes(w)));
+
+  function sheet(html, label) {
+    cameFrom = document.activeElement; const o = $("#overlay");
+    o.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${html}</div>`; o.hidden = false; return o.firstChild;
+  }
+  function closeOverlay() { const o = $("#overlay"); if (o.hidden) return; o.hidden = true; o.innerHTML = ""; if (cameFrom && cameFrom.isConnected) cameFrom.focus({ preventScroll: true }); }
+  function showKeys() { sheet(`<div class="pad"><h2 style="margin-bottom:.9rem">${t("sc.help")}</h2><div class="keys">${SHORTCUTS.map(([k, l]) => `<div><span>${t(l)}</span><span>${k.map(x => `<kbd>${x}</kbd>`).join(" ")}</span></div>`).join("")}</div></div>`, t("sc.help")).focus(); }
+  function openPalette() {
+    if (!S) return;
+    palText = ""; palSel = 0;
+    const el = sheet(`<input role="combobox" aria-expanded="true" aria-controls="palList" placeholder="${t("cmd.ph")}" aria-label="${t("btn.search")}" autocomplete="off" spellcheck="false"><ul id="palList" role="listbox"></ul>`, t("btn.search")), input = $("input", el);
+    const fill = () => {
+      const list = found(); palSel = clamp(palSel, 0, Math.max(0, list.length - 1));
+      $("#palList").innerHTML = list.map((c, i) => `<li role="option" id="pal${i}" data-i="${i}" aria-selected="${i === palSel}"><span>${esc(c[0])}</span>${c[1] ? `<kbd>${c[1]}</kbd>` : ""}</li>`).join("") || `<li>${t("cmd.none")}</li>`;
+      input.setAttribute("aria-activedescendant", "pal" + palSel); const s = $("#pal" + palSel); if (s) s.scrollIntoView({ block: "nearest" });
     };
-    input.addEventListener("keydown", e => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); });
-    input.addEventListener("blur", () => finish(true));
+    const choose = i => { const c = found()[i]; if (c) { closeOverlay(); c[2](); } };
+    input.addEventListener("input", () => { palText = input.value.trim(); palSel = 0; fill(); });
+    input.addEventListener("keydown", e => {
+      const n = found().length || 1;
+      if (e.key === "ArrowDown") palSel = (palSel + 1) % n; else if (e.key === "ArrowUp") palSel = (palSel - 1 + n) % n; else if (e.key === "Enter") { e.preventDefault(); return choose(palSel); } else return;
+      e.preventDefault(); fill();
+    });
+    $("#palList").addEventListener("click", e => { const li = e.target.closest("[data-i]"); if (li) choose(+li.dataset.i); });
+    fill(); input.focus();
   }
 
   document.addEventListener("keydown", ev => {
-    if ((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) { ev.preventDefault(); openPalette(); return; }
-    if (/INPUT|TEXTAREA|SELECT/.test((ev.target.tagName || ""))) return;
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const k = ev.key;
-    if (k === "/") { ev.preventDefault(); openPalette(); return; }
-    if (k === "F5" || k === "r" || k === "R") { ev.preventDefault(); send("scan"); }
-    else if (k >= "1" && k <= "4") { page = ["devices", "map", "history", "settings"][+k - 1]; render(); }
-    else if (k === "l" || k === "L") { drawerOpen = !drawerOpen; renderRail(); renderDrawer(); }
-    else if (k === "?") { showHelp(); }
-    else if (k === "Escape") { closeOverlay(); if (drawerOpen) { drawerOpen = false; renderRail(); renderDrawer(); } }
+    if (!S) return;
+    if (ev.key === "Escape") { if (!$("#overlay").hidden) closeOverlay(); else if (renaming) ACTIONS["rename-cancel"](); else if (plan.sel) { plan.sel = null; render(true); } else if (activityOpen) ACTIONS.activity(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); return $("#overlay").hidden ? openPalette() : closeOverlay(); }
+    if (ev.key === "F5") { ev.preventDefault(); return send("scan"); }
+    if (!$("#overlay").hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const node = ev.target.closest && ev.target.closest(".node"), move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+    if (node && move) {
+      ev.preventDefault();
+      const mac = node.dataset.mac, [x, y] = planNodes().places[mac], nx = clamp(x + move[0] * .02, .04, .96), ny = clamp(y + move[1] * .03, .07, .9);
+      S.plan.places[mac] = [nx, ny]; send("place", { mac, x: nx, y: ny }); return drawPlan();
+    }
+    if (/INPUT|SELECT/.test(ev.target.tagName) && ev.target.type !== "checkbox") return;
+    const k = ev.key.toLowerCase();
+    if (k === "/") { ev.preventDefault(); openPalette(); } else if (k === "?") showKeys(); else if (k === "r") send("scan"); else if (k === "l") ACTIONS.activity(); else if (k === "m") ACTIONS.mini();
+    else if (k >= "1" && k <= String(PAGES.length)) go(PAGES[k - 1]);
   });
-  $("#overlay").addEventListener("click", e => { if (e.target.id === "overlay") closeOverlay(); });
 
   // ---------------------------------------------------------------- messages from the host
-  function onState(st) {
-    const firstState = S === null;
-    S = st;
-    if (seenEventTs === null) seenEventTs = Math.max(0, ...(st.events || []).map(e => e.ts));
-    else (st.events || []).filter(e => e.ts > seenEventTs).forEach(e => {
-      seenEventTs = Math.max(seenEventTs, e.ts);
-      const bad = eventTone(e) === "bad";
-      toast(bad ? "bad" : "good", eventText(e));
-    });
-    if (firstState || !pendingRender || true) render();
-  }
-
-  function handle(m) {
+  function receive(m) {
     switch (m.type) {
-      case "state": onState(m.state); break;
-      case "page": if (["devices", "map", "history", "settings", "about"].includes(m.page)) { page = m.page; if (S) render(); } break;
-      case "log": logLines.push(m.line); if (logLines.length > 600) logLines.splice(0, 200); if (drawerOpen) renderDrawer(); break;
-      case "toast": toast(m.kind || "info", m.title, m.text); break;
+      case "state": {
+        const rooms = S ? S.plan.rooms.length : 0, drag = plan.drag && S.plan;
+        S = m.state; if (drag) S.plan = drag;   // a push in the middle of a drag must not move things back
+        if (plan.grew && S.plan.rooms.length > rooms) { plan.grew = false; plan.sel = S.plan.rooms[S.plan.rooms.length - 1].id; }
+        const newest = Math.max(0, ...S.events.map(e => e.ts));
+        if (lastEvent !== null) S.events.filter(e => e.ts > lastEvent).forEach(e => toast(isBad(e) ? "bad" : "good", eventText(e)));
+        lastEvent = newest;
+        finderScan(); render(); break;
+      }
+      case "page": if (VIEWS[m.page]) { page = m.page; if (S) go(page); } break;
+      case "log": logLines.push(m.line); if (logLines.length > 600) logLines.splice(0, 200); if (activityOpen && S) renderActivity(); break;
+      case "router": router = { report: m.report }; routerBusy = false; render(); break;
+      case "toast": toast(m.kind || "good", m.title, m.text); break;
+      case "saved": toast("good", t("toast.saved"), m.path); break;
+      case "sniff": toast("good", t(m.on ? "toast.sniffOn" : "toast.sniffOff")); break;
       case "update":
         if (m.error) toast("warn", t("toast.updateFail"), m.error);
-        else if (m.newer) toast("info", t("toast.update", m.tag));
+        else if (m.newer) toast("good", t("toast.update", m.tag), "", { url: REPO + "/releases/latest", label: t("toast.get") });
         else toast("good", t("toast.upToDate"));
         break;
-      case "saved": toast("good", t("toast.saved"), m.path); break;
-      case "sniff": if (S) { S.sniffing = m.on; } toast("info", m.on ? t("toast.sniffOn") : t("toast.sniffOff")); if (page === "settings") render(); break;
     }
   }
-
-  if (host) { host.addEventListener("message", e => handle(e.data)); }
-
-  // ---------------------------------------------------------------- demo mode (plain browser)
-  const Mock = (() => {
-    const A = "AA:BB:CC:00:00:01", B = "AA:BB:CC:00:00:02", C = "AA:BB:CC:00:00:03";
-    const wob = (b, tick, ph) => Math.max(5, Math.round(b + Math.sin(tick * .45 + ph) * b * .10 + Math.sin(tick * 1.7 + ph * 3) * b * .04));
-    const names = {};
-    let tick = 0, timer = null;
-    const saved = (() => { try { return JSON.parse(localStorage.getItem("plt-mock") || "{}"); } catch { return {}; } })();
-    const st = {
-      app: { version: "1.2.0", demo: true }, scanning: false, lastScan: Date.now(), nextScanAt: null, sniffing: false, nics: ["Ethernet"], skipped: [],
-      warnings: params.has("warn") ? ["tpplc_running"] : [], devices: [], history: {}, events: [],
-      settings: Object.assign({ autoRefresh: true, intervalSec: 10, theme: "system", language: "auto", accent: "teal", warnBelowMbps: 50, notify: true, minimizeToTray: false, startWithWindows: false, logHistory: false, reduceMotion: false, alwaysOnTop: false, ui: "web" }, saved),
-    };
-    if (params.get("lang")) st.settings.language = params.get("lang");
-    const dev = (mac, local, links, extra = {}) => Object.assign({ mac, name: names[mac] || shortName(mac), local, role: local ? "CCo" : "", firmware: "tpver_demo_1.0", nid: "00112233445566", tei: local ? 1 : 2, nic: "Ethernet", stale: false, missed: 0, linksStale: false, lastSeen: Date.now(), links }, extra);
-    function devices(k) {
-      const ab = wob(223, k, 0), ba = wob(145, k, 1), ac = wob(48, k, 2), ca = wob(61, k, 3);
-      const L = (peer, tx, rx) => ({ peer, peerName: names[peer] || shortName(peer), tx, rx, quality: qOf(Math.min(tx, rx)) });
-      // ?down simulates a partner that the local adapter lists but that does not answer (what happened on the real network)
-      if (params.has("down")) return [dev(A, true, [L(B, ab, ba), L(C, 0, 0)]), dev(B, false, [L(A, ba, ab)])];
-      return [dev(A, true, [L(B, ab, ba), L(C, ac, ca)]), dev(B, false, [L(A, ba, ab)]), dev(C, false, [L(A, ca, ac)])];
-    }
-    function push(k, time) {
-      const [x, y, z] = [A, B, C];
-      const d = devices(k);
-      const ab = d[0].links[0], ac = d[0].links[1];
-      (st.history[x + "|" + y] ||= []).push([time, ab.tx, ab.rx]);
-      (st.history[x + "|" + z] ||= []).push([time, ac.tx, ac.rx]);
-    }
-    for (let i = 90; i >= 1; i--) push(-i, Date.now() - i * 10000);
-    st.devices = params.has("empty") ? [] : devices(0);
-    if (params.has("empty")) { st.warnings = ["no_reply"]; st.history = {}; }
-    st.events = [{ ts: Date.now() - 240000, kind: "DeviceAppeared", mac: C, peer: "", mbps: 0 }, { ts: Date.now() - 90000, kind: "LinkLow", mac: A, peer: C, mbps: 48 }];
-
-    function emit() { setTimeout(() => handle({ type: "state", state: JSON.parse(JSON.stringify(st)) }), 0); }
-    function schedule() {
-      clearTimeout(timer);
-      st.nextScanAt = st.settings.autoRefresh ? Date.now() + st.settings.intervalSec * 1000 : null;
-      if (st.settings.autoRefresh) timer = setTimeout(scan, st.settings.intervalSec * 1000);
-    }
-    function scan() {
-      if (st.scanning) return;
-      st.scanning = true; emit();
-      handle({ type: "log", line: new Date().toLocaleTimeString() + "  scan started" });
-      setTimeout(() => {
-        tick++; if (!params.has("empty")) { st.devices = devices(tick); push(tick, Date.now()); }
-        st.scanning = false; st.lastScan = Date.now(); schedule(); emit();
-        handle({ type: "log", line: new Date().toLocaleTimeString() + `  found ${st.devices.length} device(s)` });
-      }, 900);
-    }
-    function save() { try { localStorage.setItem("plt-mock", JSON.stringify(st.settings)); } catch { } }
-    function handleCmd(cmd, p) {
-      switch (cmd) {
-        case "ready": schedule(); emit(); break;
-        case "scan": scan(); break;
-        case "settings": Object.assign(st.settings, p.settings); save(); schedule(); emit(); break;
-        case "rename": names[p.mac] = p.name; st.devices.forEach(d => { if (d.mac === p.mac) d.name = p.name; d.links.forEach(l => { if (l.peer === p.mac) l.peerName = p.name; }); }); emit(); break;
-        case "clearHistory": st.history = {}; emit(); break;
-        case "copy": try { navigator.clipboard.writeText(p.text).catch(() => { }); } catch { } break;
-        case "checkUpdates": handle({ type: "update", newer: false }); break;
-        case "export": handle({ type: "saved", path: "powerline." + p.format + " (demo)" }); break;
-        case "saveText": handle({ type: "saved", path: p.filename + " (demo)" }); break;
-        case "testNotification": handle({ type: "toast", kind: "info", title: "Powerline Tool", text: "Test notification" }); break;
-        case "resetSettings": st.settings = Object.assign(st.settings, { theme: "system", language: "auto", accent: "teal", autoRefresh: true, intervalSec: 10, warnBelowMbps: 50, notify: true, minimizeToTray: false, alwaysOnTop: false, reduceMotion: false }); save(); schedule(); emit(); break;
-        case "sniff": st.sniffing = p.on; handle({ type: "sniff", on: p.on }); break;
-        case "open": window.open(p.url, "_blank"); break;
-      }
-    }
-    return { handle: handleCmd };
-  })();
-
-  // ---------------------------------------------------------------- go
+  if (!VIEWS[page]) page = "devices";
+  if (host) host.addEventListener("message", e => receive(e.data));
+  document.addEventListener("visibilitychange", () => { if (S) finderScan(); });
   send("ready");
-  window.__ui = { get state() { return S; }, render, handle };
 })();

@@ -26,12 +26,12 @@ Pronađi powerline adaptere, prati pravu brzinu svake veze i dobij obavijest kad
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshot-map.png" alt="Karta mreže s animiranim vezama"><br><sub><b>Mapa</b>: adapteri i veze, debljina i boja linije prate brzinu, a tok se brže animira na bržim vezama</sub></td>
-<td width="50%"><img src="docs/screenshot-history.png" alt="Graf povijesti brzine"><br><sub><b>Povijest</b>: TX/RX po vezi s vrijednostima pri prelasku mišem, rasponi, min / prosjek / max</sub></td>
+<td width="50%"><img src="docs/screenshot-finder.png" alt="Stranica Nađi utičnicu"><br><sub><b>Nađi utičnicu</b>: seli adapter, izmjeri svaku utičnicu i vidi koja je pobijedila</sub></td>
+<td width="50%"><img src="docs/screenshot-map.png" alt="Tlocrt"><br><sub><b>Tlocrt</b>: nacrtaj sobe i odvuci adaptere tamo gdje jesu</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshot-light.png" alt="Svijetla tema s plavim naglaskom"><br><sub><b>Svijetla tema</b> s drugom bojom naglaska. Prema Windowsima ili ručno</sub></td>
-<td><img src="docs/screenshot-settings.png" alt="Stranica postavki"><br><sub><b>Postavke</b>: tema, naglasak, jezik, pragovi, traka, pokretanje, alati</sub></td>
+<td><img src="docs/screenshot-history.png" alt="Povijest brzine s bilješkom"><br><sub><b>Povijest</b>: zadnja 24 sata, s tvojim bilješkama na grafu</sub></td>
+<td><img src="docs/screenshot-settings.png" alt="Postavke u tamnoj temi"><br><sub><b>Postavke</b>, tamna tema. Prema Windowsima ili ručno</sub></td>
 </tr>
 </table>
 
@@ -44,27 +44,35 @@ tpPLC često ne vidi adaptere koji rade, zaglavi nakon nekoliko skeniranja i tre
 - **Razgovara s adapterima izravno** (sirovi Ethernet okviri preko Npcapa), bez pozadinskog procesa koji se može razići s prozorom.
 - **Kaže što nije u redu.** "Odgovara samo lokalni adapter", "partner ne odgovara", "tpPLC je istovremeno pokrenut", "Npcap nedostaje": prazan zaslon uvijek dolazi s razlogom.
 - **Samo čita.** Adapterima postavlja samo upite, nikad ne mijenja lozinke, postavke ni firmware.
-- **Bez telemetrije i računa.** Jedini mrežni zahtjev koji može poslati je "Provjeri ažuriranja", i to samo kad klikneš.
+- **Bez telemetrije i računa.** Na internet ide samo za "Provjeri ažuriranja", i to samo kad klikneš. "Provjeri router" pinga tvoj vlastiti router, također samo na klik.
 
 ## Mogućnosti
 
 **Vidi svoju mrežu**
-- Lokalni **i udaljeni** adapteri, firmware, ID mreže i kartica preko koje je svaki viđen
-- **TX / RX** brzina po vezi uživo s ocjenom kvalitete (Slabo / Prihvatljivo / Dobro / Odlično), sparkline grafikoni i **mjerač zdravlja** sa sažetkom razumljivim jezikom
-- **Mapa** mreže i **graf povijesti** po vezi
-- Veza koju lokalni adapter navodi, a ne odgovara, prikazuje se kao **nema veze / nedostupan**, ne kao "0 Mbps"
+- **Shema žica** umjesto popisa: od utičnice ovog računala žice idu do svakog drugog adaptera, smeđa za slanje, plava za primanje, a duljina je brzina na zajedničkoj skali
+- Naslov imenuje problem ("Spavaća soba ima slabu vezu") i kaže što probati
+- Lokalni **i udaljeni** adapteri, firmware, ID mreže i kartica preko koje je svaki nađen
+- Veza koju lokalni adapter navodi, a ne odgovara, prikazuje se kao **nema veze**, ne kao "0 Mbps"
+- Kaže ti kad je usko grlo **mrežni kabel**, a ne powerline veza
+
+**Ubrzaj je**
+- **Nađi utičnicu**: imenuj utičnicu, klikni Izmjeri, a osam brzih skeniranja daje uobičajenu i najnižu brzinu. Rezultati su poredani i ostaju spremljeni
+- **Bilješke na grafu povijesti**: zapiši "upaljena perilica" i vidi pada li krivulja u tom trenutku
+- **Provjera routera**: 20 pingova pokazuje kašnjenje i gubitke cijelog puta i upozorava ako su Windowsi koristili Wi-Fi umjesto kabela
+- **Tlocrt** s tvojim sobama; adaptere pomičeš mišem ili strelicama
+- **Mali prozor** koji ostaje na vrhu dok hodaš po stanu s laptopom
 
 **Drži je na oku**
-- **Auto-osvježavanje** s krugom odbrojavanja; pauza i nastavak jednim klikom
-- **Obavijesti** kad adapter nestane ili se vrati, ili veza padne ispod tvog praga
-- **Traka sustava**, neobavezno **pokretanje uz Windowse**, neobavezno **uvijek na vrhu**
-- Neobavezni **zapis povijesti** u CSV
+- **Automatsko skeniranje**; pauza i nastavak jednim klikom
+- **Obavijesti** kad adapter nestane ili se vrati, ili veza pukne ili padne ispod tvoje granice. Biraš koje, koliko sporih skeniranja zaredom treba i **tihe sate**
+- **Traka sustava**, po želji s brzinom najsporije veze kao ikonom; neobavezno **pokretanje uz Windows** i **uvijek na vrhu**
+- Neobavezni **zapis** u CSV; zadnja 24 sata učitaju se natrag nakon ponovnog pokretanja
 
 **Praktično**
-- Preimenovanje uređaja, kopiranje MAC-a, **poredak** kartica, proširi sve, **kopiranje tekstualnog sažetka**, izvoz u **CSV / JSON**, spremanje povijesti veze u CSV
+- Preimenovanje adaptera, redoslijed, **kopiranje tekstualnog sažetka**, izvoz u **CSV / JSON**, spremanje povijesti veze u CSV
 - **Paleta naredbi** (`Ctrl+K` ili `/`) i prečaci na tipkovnici
 - **Dijagnostika za prijavu greške** jednim klikom (verzije, kartice, rezultati, log; MAC adrese skraćene)
-- Svijetla / tamna tema, šest boja naglaska, engleski / hrvatski, opcija smanjenih animacija, responzivan raspored
+- Svijetla / tamna tema, pet veličina teksta, **Mbps ili MB/s**, skrivene MAC adrese za snimke zaslona, engleski / hrvatski, manje animacija
 - Jedna instanca: drugo pokretanje samo dovede prvi prozor naprijed
 - Ugrađeno **snimanje prometa** koje omogućuje dodavanje novih modela ([CONTRIBUTING](CONTRIBUTING.md))
 
@@ -87,16 +95,17 @@ Sve niže testirala je **jedna osoba na jednom računalu**. Sve što nije u prvo
 |---|---|
 | Pronalazak lokalnog i udaljenog adaptera, čitanje firmware oznake | ✅ (ponovljena skeniranja, bez sučelja i u prozoru) |
 | TX / RX brzine veze | ✅ poklapaju se s tpPLC-om unutar uobičajenih oscilacija (oko 210 u tpPLC-u prema 212 i 223 u ovom alatu, čitano u različitim trenucima) |
-| Novo sučelje u WebView2 na pravim adapterima: lokalni adapter, firmware, imena prenesena iz verzije 1.0 i stanje "odgovara samo lokalni adapter" | ✅ |
+| Sučelje verzije 1.2 u WebView2 na pravim adapterima: lokalni adapter, firmware, imena prenesena iz verzije 1.0 i stanje "odgovara samo lokalni adapter" | ✅ |
 | Istovremeni skeneri (dvije instance skenera odjednom) | ✅ bez međusobnog smetanja |
-| Klasični prozor (`--classic`) | ✅ stvarno skeniranje u 1.1; u 1.2 samo pokrenut u `--demo` načinu |
+| Klasični prozor (`--classic`) | ✅ stvarno skeniranje u 1.1; otad samo pokrenut u `--demo` načinu |
 
 | Testirano samo s izmišljenim podacima (`--demo`), u pregledniku s demo podacima ili jediničnim testovima | |
 |---|---|
-| Mapa, graf povijesti, poredak, paleta naredbi, stranica postavki, boje naglaska | demo podaci |
+| Sučelje verzije 1.3: shema žica, traženje utičnice, tlocrt, povijest i bilješke, postavke, mali prozor | demo podaci, u pregledniku i u pravom prozoru. **Još nije pokrenuto na pravim adapterima**: kabel nije bio spojen dok je nastajalo |
+| Provjera routera | pokrenuta na pravoj mreži, ali preko Wi-Fi-ja (što je i sama primijetila i javila) |
 | Pogled "veza nedostupna" (partner koji lokalni adapter navodi s 0/0 i ne odgovara) | simulirano u pregledniku; na pravoj mreži adapter je to nakratko pokazao, prije nego što je pogled postojao |
 | Mreža s dva adaptera nacrtana **novim** sučeljem iz živih podataka | živo čitanje dvaju adaptera provjereno je bez sučelja; u trenutku kad je novi prozor pokrenut, udaljeni adapter nije odgovarao |
-| Memorija uređaja, ponovni pokušaj, otkrivanje promjena, pohrana povijesti, datoteka postavki, CSV format, JSON stanje | jedinični testovi (70) s okvirima i vrijednostima po uzoru na snimku, ne uživo |
+| Memorija uređaja, ponovni pokušaj, otkrivanje promjena, pohrana povijesti, datoteka postavki, CSV format, JSON stanje | jedinični testovi (99, zajedno s upozorenjima, tihim satima, bilježnicom i sažimanjem duge povijesti) s okvirima i vrijednostima po uzoru na snimku, ne uživo |
 
 | **Nije testirano** | |
 |---|---|
@@ -104,7 +113,7 @@ Sve niže testirala je **jedna osoba na jednom računalu**. Sve što nije u prvo
 | Bilo koji model osim TL-PA7017; više od dva adaptera na pravoj mreži | nije testirano |
 | Windows 10, ARM64, drugo skaliranje zaslona, druge verzije Npcapa, računala bez WebView2 runtimea (trebalo bi prijeći na klasični prozor) | nije testirano |
 | Wi-Fi adapteri | namjerno preskočeni; nije testirano |
-| Obavijesti u traci, smanjivanje u traku, pokretanje uz Windowse, buđenje postojeće instance, uvijek na vrhu | nije testirano |
+| Obavijesti u traci, tihi sati u praksi, brzina kao ikona u traci, smanjivanje u traku, pokretanje uz Windowse, buđenje postojeće instance, uvijek na vrhu | nije testirano |
 | Gumbi za izvoz i spremanje od početka do kraja, *Provjeri ažuriranja* prema pravom GitHub API-ju | nije ručno testirano |
 | Hrvatsko sučelje u novom prozoru na hrvatskim Windowsima | viđeno samo na snimkama |
 | Preuzimljiva samostalna `.exe` koju gradi GitHub Actions | autor je nije pokretao |
@@ -133,16 +142,16 @@ Windows SmartScreen može upozoriti na nepotpisanu aplikaciju nepoznatog izdava�
 | Radnja | Kako |
 |---|---|
 | Skeniraj odmah | **Skeniraj**, `F5` ili `R` |
-| Promjena stranice | bočna traka, ili `1` `2` `3` `4` |
+| Promjena stranice | kartice, ili `1` do `5` |
 | Pronađi bilo koju naredbu | `Ctrl+K` ili `/` |
-| Preimenuj, kopiraj MAC, povijest uređaja | na kartici uređaja |
-| Postavke | bočna traka → Postavke |
-| Aktivnost i log | bočna traka → Aktivnost, ili `L` |
+| Preimenuj, kopiraj MAC, povijest adaptera | klikni adapter na shemi |
+| Mali prozor | `M` |
+| Što se promijenilo i tehnički zapisnik | *Događaji* u statusnoj traci, ili `L` |
 | Pomoć s prečacima | `?` |
 
-Prekidači naredbenog retka: `--demo` (izmišljeni uređaji), `--lang=en` ili `--lang=hr`, `--theme=light` ili `--theme=dark`, `--accent=teal|blue|violet|green|orange|pink`, `--page=devices|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=datoteka.png` (spremi sliku prozora i izađi).
+Prekidači naredbenog retka: `--demo` (izmišljeni uređaji), `--lang=en` ili `--lang=hr`, `--theme=light` ili `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=datoteka.png` (spremi sliku prozora i izađi).
 
-Datoteke su u `%APPDATA%\PowerlineTool`: `settings.json` (postavke i imena uređaja), `WebView2\` (profil web prikaza) i, ako je uključeno, `history.csv`.
+Datoteke su u `%APPDATA%\PowerlineTool`: `settings.json` (postavke i imena adaptera), `notebook.json` (izmjerene utičnice, bilješke, tlocrt), `WebView2\` (profil web prikaza) i, ako je uključeno, `history.csv`.
 
 ## Rješavanje problema
 

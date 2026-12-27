@@ -5,7 +5,7 @@ using SharpPcap.LibPcap;
 
 namespace PowerlineTool.Core;
 
-public record NicInfo(LibPcapLiveDevice Device, string Name, byte[] Mac);
+public record NicInfo(LibPcapLiveDevice Device, string Name, byte[] Mac, int SpeedMbps = 0);
 
 /// <summary>Outcome of one scan: what was found, and enough context to explain an empty result.</summary>
 public class ScanResult
@@ -13,6 +13,8 @@ public class ScanResult
     public List<PlcDevice> Devices { get; set; } = new();
     /// <summary>Wired adapters that were usable for this scan.</summary>
     public List<string> Nics { get; set; } = new();
+    /// <summary>Speed of the network cable per card in Mbps, where Windows reports one. It caps what a fast powerline link can deliver.</summary>
+    public Dictionary<string, int> NicSpeeds { get; set; } = new();
     /// <summary>Why adapters were skipped, e.g. "Ethernet 2: virtual adapter".</summary>
     public List<string> Skipped { get; set; } = new();
     /// <summary>Machine-readable problems: npcap_missing, no_nic, no_reply, tpplc_running.</summary>
@@ -40,6 +42,7 @@ public static class Scanner
             if (mac == null || mac.Length != 6) continue;
             // Several Windows interfaces can share a MAC (bridges, Wi-Fi Direct); prefer the one that qualifies.
             var candidates = all.Where(n => n.GetPhysicalAddress().Equals(d.Interface.MacAddress)).ToList();
+            int speed = 0;
             if (candidates.Count > 0)
             {
                 var ni = candidates.FirstOrDefault(n => n.NetworkInterfaceType == NetworkInterfaceType.Ethernet && !Virtual.IsMatch(n.Description))
@@ -49,8 +52,9 @@ public static class Scanner
                 else if (Virtual.IsMatch(ni.Description)) why = "virtual adapter";
                 else if (ni.OperationalStatus != OperationalStatus.Up) why = "link is " + ni.OperationalStatus.ToString().ToLowerInvariant();
                 if (why != null) { skipped?.Add($"{name}: {why}"); continue; }
+                if (ni.Speed > 0) speed = (int)Math.Min(int.MaxValue, ni.Speed / 1_000_000);
             }
-            list.Add(new NicInfo(d, name, mac));
+            list.Add(new NicInfo(d, name, mac, speed));
         }
         return list;
     }
@@ -83,6 +87,7 @@ public static class Scanner
         var result = new ScanResult();
         var nics = ListNics(result.Skipped);
         result.Nics = nics.Select(n => n.Name).ToList();
+        foreach (var n in nics.Where(n => n.SpeedMbps > 0)) result.NicSpeeds[n.Name] = n.SpeedMbps;
         log($"Adapters: {(nics.Count == 0 ? "(none)" : string.Join(", ", result.Nics))}");
         foreach (var s in result.Skipped) log($"Skipped {s}");
 

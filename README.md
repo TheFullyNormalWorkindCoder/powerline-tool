@@ -16,7 +16,7 @@ Find your powerline adapters, watch the real speed of every link, and get told w
 
 English · [Hrvatski](README.hr.md)
 
-<img src="docs/screenshot.png" width="800" alt="Devices view: health gauge, summary and device cards with colour-coded TX/RX bars">
+<img src="docs/screenshot.png" width="800" alt="Adapters page: a wiring diagram from this computer's socket to every other adapter, wire length showing the speed">
 
 </div>
 
@@ -26,12 +26,12 @@ English · [Hrvatski](README.hr.md)
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshot-map.png" alt="Network map with animated links"><br><sub><b>Map</b>: adapters and links, line thickness and colour follow the speed, the flow animates faster on faster links</sub></td>
-<td width="50%"><img src="docs/screenshot-history.png" alt="Speed history chart"><br><sub><b>History</b>: TX/RX per link with hover values, range buttons, min / average / max</sub></td>
+<td width="50%"><img src="docs/screenshot-finder.png" alt="Find a socket page"><br><sub><b>Find a socket</b>: move an adapter around, measure every socket, see which one won</sub></td>
+<td width="50%"><img src="docs/screenshot-map.png" alt="Floor plan"><br><sub><b>Floor plan</b>: draw your rooms and drag the adapters to where they are</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshot-light.png" alt="Light theme with blue accent"><br><sub><b>Light theme</b> with another accent colour. Follows Windows or set by hand</sub></td>
-<td><img src="docs/screenshot-settings.png" alt="Settings page"><br><sub><b>Settings</b>: theme, accent, language, thresholds, tray, startup, tools</sub></td>
+<td><img src="docs/screenshot-history.png" alt="Speed history with a note"><br><sub><b>History</b>: the last 24 hours, with your own notes on the chart</sub></td>
+<td><img src="docs/screenshot-settings.png" alt="Settings page in the dark theme"><br><sub><b>Settings</b>, dark theme. Follows Windows or set by hand</sub></td>
 </tr>
 </table>
 
@@ -44,27 +44,35 @@ tpPLC regularly fails to see adapters that are plugged in and working, gets stuc
 - **Talks to adapters directly** (raw Ethernet frames through Npcap). There is no background helper process that can get out of sync with the window.
 - **Says what is wrong.** "Only the local adapter answers", "partner not answering", "tpPLC is running at the same time", "Npcap missing": an empty screen always comes with a reason.
 - **Read-only.** It only asks adapters for information. It never changes passwords, settings or firmware.
-- **No telemetry, no accounts.** The only network request it can make is "Check for updates", and only when you click it.
+- **No telemetry, no accounts.** It goes online only for "Check for updates", and only when you click it. "Check the router" pings your own router, also only on a click.
 
 ## Features
 
 **See your network**
+- A **wiring diagram** instead of a list: wires run from this computer's socket to every other adapter, brown for sending, blue for receiving, and their length is the speed on one common scale
+- The headline names the problem ("Bedroom has a weak link"), with what to try
 - Local **and remote** adapters, firmware, network ID, and which card each was found on
-- Live **TX / RX** speed per link with a quality rating (Poor / Fair / Good / Excellent), sparklines, and a **health gauge** with a plain-language summary
-- **Map** of the network and a **history chart** per link
-- A link the local adapter lists but that does not answer is shown as **no link / offline**, not as "0 Mbps"
+- A link the local adapter lists but that does not answer is shown as **no link**, not as "0 Mbps"
+- Tells you when the **network cable** is the bottleneck, not the powerline link
+
+**Make it faster**
+- **Find a socket**: name a socket, press Measure, and eight quick scans give its typical and lowest speed. Results are ranked and kept
+- **Notes on the history chart**: write down "washing machine on" and see whether the line drops at that moment
+- **Router check**: 20 pings show the delay and loss of the whole path, and warn you if Windows used Wi-Fi instead of the cable
+- **Floor plan** with your own rooms; drag adapters with the mouse or the arrow keys
+- **Mini window** that stays on top while you walk around with a laptop
 
 **Keep an eye on it**
-- **Auto-refresh** with a countdown ring; pause and resume with one click
-- **Notifications** when an adapter disappears or returns, or a link falls below your threshold
-- **System tray**, optional **start with Windows**, optional **always on top**
-- Optional **history log** to CSV
+- **Auto-scan**; pause and resume with one click
+- **Notifications** when an adapter disappears or returns, or a link breaks or falls below your limit. Choose which ones, how many slow scans in a row it takes, and **quiet hours**
+- **System tray**, optionally with the slowest link's speed as the icon; optional **start with Windows** and **always on top**
+- Optional **log** to CSV; the last 24 hours are loaded back after a restart
 
 **Handy**
-- Rename devices, copy MAC, **sort** cards, expand all, **copy a text summary**, export **CSV / JSON**, save a link's history as CSV
+- Rename adapters, sort, **copy a text summary**, export **CSV / JSON**, save a link's history as CSV
 - **Command palette** (`Ctrl+K` or `/`) and keyboard shortcuts
 - **Diagnostics for a bug report** in one click (versions, cards, results, log; MAC addresses shortened)
-- Light / dark theme, six accent colours, English / Croatian, reduced-motion option, responsive layout
+- Light / dark theme, five text sizes, **Mbps or MB/s**, hidden MAC addresses for screenshots, English / Croatian, reduced motion
 - Single instance: launching it twice just brings the first window forward
 - Built-in **traffic capture** that makes adding new adapter models possible ([CONTRIBUTING](CONTRIBUTING.md))
 
@@ -87,16 +95,17 @@ Everything below was tested by **one person on one PC**. Treat anything not in t
 |---|---|
 | Finding the local and the remote adapter, reading the firmware id | ✅ (repeated scans, headless and in the window) |
 | TX / RX link speeds | ✅ matched tpPLC within the normal fluctuation (about 210 in tpPLC vs 212 and 223 in this tool, read at different moments) |
-| The new interface running in WebView2 against the real adapters: local adapter, firmware, names imported from version 1.0, and the "only the local adapter answers" state | ✅ |
+| The interface of 1.2 running in WebView2 against the real adapters: local adapter, firmware, names imported from version 1.0, and the "only the local adapter answers" state | ✅ |
 | Concurrent scanners (two instances of the scanner at once) | ✅ no interference |
-| The classic window (`--classic`) | ✅ live scan in 1.1; in 1.2 it was only started in `--demo` mode |
+| The classic window (`--classic`) | ✅ live scan in 1.1; since then only started in `--demo` mode |
 
 | Tested only with fake data (`--demo`), in a browser with demo data, or in unit tests | |
 |---|---|
-| Map, history chart, sorting, command palette, settings page, accent colours | demo data |
+| The interface of 1.3: wiring diagram, find a socket, floor plan, history and notes, settings, mini window | demo data, in a browser and in the real window. **Not yet run against real adapters**: no cable was connected when it was built |
+| Router check | run on a real network, but over Wi-Fi (which it noticed and said so) |
 | The "link down" view (a partner the local adapter lists with 0/0 that never answers) | simulated in a browser; on the real network the adapter showed this for a short while, before the view existed |
 | A two-adapter network drawn by the **new** interface from live data | the live two-adapter reading was verified headless; at the moment the new window was run, the remote adapter did not answer |
-| Device memory, retry, change detection, history store, settings file, CSV format, JSON state | unit tests (70), using frames and values modelled on the capture, not live traffic |
+| Device memory, retry, change detection, history store, settings file, CSV format, JSON state | unit tests (99, together with alerts, quiet hours, notebook and thinning of long histories), using frames and values modelled on the capture, not live traffic |
 
 | **Not tested** | |
 |---|---|
@@ -104,7 +113,7 @@ Everything below was tested by **one person on one PC**. Treat anything not in t
 | Any adapter model other than the TL-PA7017; more than two adapters on a real network | not tested |
 | Windows 10, ARM64, other display scaling, other Npcap versions, machines without the WebView2 runtime (should fall back to the classic window) | not tested |
 | Wi-Fi adapters | skipped by design; not tested |
-| Tray notifications, minimise to tray, start with Windows, single-instance wake-up, always on top | not tested |
+| Tray notifications, quiet hours in practice, the speed as tray icon, minimise to tray, start with Windows, single-instance wake-up, always on top | not tested |
 | Export and save buttons end to end, *Check for updates* against the live GitHub API | not tested manually |
 | Croatian interface in the new window on a Croatian Windows | seen in screenshots only |
 | The downloadable single-file `.exe` built by GitHub Actions | the author has not run it |
@@ -133,16 +142,16 @@ Windows SmartScreen may warn about an unsigned app from an unknown publisher; ch
 | Action | How |
 |---|---|
 | Scan now | **Scan**, `F5` or `R` |
-| Switch page | sidebar, or `1` `2` `3` `4` |
+| Switch page | tabs, or `1` to `5` |
 | Find any command | `Ctrl+K` or `/` |
-| Rename, copy MAC, history of a device | on the device card |
-| Settings | sidebar → Settings |
-| Activity feed and log | sidebar → Activity, or `L` |
+| Rename, copy MAC, history of an adapter | click the adapter in the diagram |
+| Mini window | `M` |
+| What changed, and the technical log | *Activity* in the status bar, or `L` |
 | Shortcut help | `?` |
 
-Command-line switches: `--demo` (fake devices), `--lang=en` or `--lang=hr`, `--theme=light` or `--theme=dark`, `--accent=teal|blue|violet|green|orange|pink`, `--page=devices|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=file.png` (save a picture of the window and exit).
+Command-line switches: `--demo` (fake devices), `--lang=en` or `--lang=hr`, `--theme=light` or `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=file.png` (save a picture of the window and exit).
 
-Files live in `%APPDATA%\PowerlineTool`: `settings.json` (settings and device names), `WebView2\` (the web view's profile) and, if enabled, `history.csv`.
+Files live in `%APPDATA%\PowerlineTool`: `settings.json` (settings and adapter names), `notebook.json` (measured sockets, notes, floor plan), `WebView2\` (the web view's profile) and, if enabled, `history.csv`.
 
 ## Troubleshooting
 
@@ -150,7 +159,7 @@ Files live in `%APPDATA%\PowerlineTool`: `settings.json` (settings and device na
 1. Is **Npcap** installed?
 2. Is **tpPLC closed**? Quit it from the tray too.
 3. Is the computer connected to the adapter with a **cable** (not Wi-Fi) and is the link light on?
-4. Open the activity drawer (`L`) and press **Scan**. If frames arrive but nothing is recognised, your model speaks a variant of the protocol this tool does not know yet. Use *Capture traffic* in Settings and attach the file to an [adapter report](https://github.com/TheFullyNormalWorkindCoder/powerline-tool/issues/new/choose).
+4. Open the activity panel (`L`) and press **Scan**. If frames arrive but nothing is recognised, your model speaks a variant of the protocol this tool does not know yet. Use *Capture traffic* in Settings and attach the file to an [adapter report](https://github.com/TheFullyNormalWorkindCoder/powerline-tool/issues/new/choose).
 
 **"Only the local adapter answers"** The adapter plugged into this PC replies, but no partner does. Check that the other adapter is powered, paired and in a wall socket (not an extension lead), then press Scan again.
 
@@ -166,7 +175,7 @@ dotnet test  -c Release                       # parsing, memory, retry, change d
 dotnet run --project src/PowerlineTool -- --demo
 ```
 
-The interface is plain HTML/CSS/JS in `src/PowerlineTool/ui` and is compiled into the exe. Opened in an ordinary browser (any static file server), it runs on built-in demo data, so you can work on it without Windows or hardware. Add `?theme=light&lang=hr&accent=violet&page=map` to the address to preview variants.
+The interface is plain HTML/CSS/JS in `src/PowerlineTool/ui` and is compiled into the exe. Opened in an ordinary browser it runs on demo data (`ui/demo.js`), so you can work on it without Windows or hardware: `node tools/preview-ui.mjs`, then add for example `?theme=dark&lang=hr&page=map` to the address. `?down`, `?alone`, `?empty`, `?two` and `?warn` show the less happy states.
 
 Single self-contained executable:
 
@@ -200,7 +209,7 @@ The adapters answer a handful of management messages sent as raw Ethernet frames
 | .NET 8 runtime | MIT | Bundled inside the single-file `.exe` |
 | [Npcap](https://npcap.com) | Npcap licence | **Not** bundled; you install it yourself |
 
-The interface itself uses no external fonts, scripts, icons or images.
+The interface itself uses no external fonts, scripts, icons or images. Its lettering is Bahnschrift, which comes with Windows.
 
 ## Contributing
 

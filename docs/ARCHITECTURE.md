@@ -10,8 +10,11 @@ src/
 │   ├── Scanner.cs            which cards to use (and why others are skipped), parallel scan, merge; traffic Sniffer
 │   ├── DeviceMemory.cs       remembers adapters between scans (stale after a miss, dropped after three)
 │   ├── ScanCoordinator.cs    one scan + the books: retry, memory, history, change events
-│   ├── ChangeDetector.cs     what changed between two scans (lost, back, link low, recovered)
-│   ├── History.cs            rate history per link, CSV log
+│   ├── ChangeDetector.cs     follows the network from scan to scan (lost, back, link low, down, recovered), with confirmation
+│   ├── History.cs            rate history per link, thinning for the chart, CSV log and reading it back
+│   ├── Notebook.cs           measured sockets, notes and the floor plan (notebook.json)
+│   ├── RouterCheck.cs        pings the default gateway on request
+│   ├── QuietHours.cs, SafeFile.cs
 │   ├── Settings.cs           settings.json and device names
 │   ├── UiState.cs            the JSON the web interface renders
 │   ├── Exporter.cs           CSV / JSON export
@@ -19,10 +22,12 @@ src/
 └── PowerlineTool/            net8.0-windows
     ├── Program.cs            single instance, settings, theme; picks the web or the classic window
     ├── Web/WebMainForm.cs    WebView2 host: serves ui/ from the exe, relays commands, tray, files, timers
-    ├── ui/                   the interface: index.html, app.css, app.js, charts.js, i18n.js (embedded in the exe)
+    ├── Web/TrayIcon.cs       the slowest speed drawn as the tray icon
+    ├── ui/                   the interface: index.html, app.css, app.js, charts.js, i18n.js, demo.js (embedded in the exe)
     ├── Forms/, Controls/     the classic WinForms window (fallback)
     ├── Theme.cs, Support.cs  palettes and localisation helper (classic), options, startup, update check
 tests/PowerlineTool.Tests/    xUnit; pure logic only, so no adapter or Npcap is needed
+tools/preview-ui.mjs          serves ui/ to a browser
 tools/make-screenshots.ps1    regenerates the README screenshots from --demo mode
 ```
 
@@ -45,8 +50,19 @@ tools/make-screenshots.ps1    regenerates the README screenshots from --demo mod
 
 - The page is served from resources compiled into the exe at `https://app.powerline/`, with a strict Content-Security-Policy (`connect-src 'none'`): it cannot make network requests of its own.
 - Navigation away from that address is cancelled, new windows are blocked, and the `open` command only accepts GitHub and npcap.com addresses.
-- Opened in a normal browser (no WebView2), `app.js` falls back to a built-in demo, which is how the interface is developed and previewed without hardware.
+- Opened in a normal browser (no WebView2), `demo.js` plays the host with made-up adapters, which is how the interface is developed and previewed without hardware.
 - WebView2 may only be touched on the UI thread; everything posted from scanner threads goes through `Post`, which marshals.
+
+## How the interface looks, and why
+
+The subject is house wiring, so the look is taken from there. Keep to it when adding pages:
+
+- **Wire colours mean something.** Brown (`--tx`) is sending, blue (`--rx`) is receiving, everywhere. Green-yellow appears only while a scan runs. Quality is a mark *and* a word, never colour alone.
+- **Surfaces** are enclosure grey and socket white (light) or anthracite (dark). One plate per page holds the main thing; the rest sits on the background. No gradients, no shadows except on things that float.
+- **Bahnschrift** (DIN 1451) for headings, names and numbers, Segoe UI for sentences. Both come with Windows.
+- **The headline says what is going on** in this network, not what the page is called.
+- Sizes are in `rem`, because the user can change the text size. `app.js` sets `.mid` and `.small` on `<html>` instead of media queries for the same reason.
+- `put()` only touches the page when its HTML changed, and `render()` waits while a field has focus or a drag is going on.
 
 ## Design rules
 

@@ -66,7 +66,24 @@ public class UiStateTests
         for (int i = 0; i < UiState.HistoryPerLink + 50; i++) c.History.Add(t.AddSeconds(i), DemoData.Devices(i));
         using var doc = JsonDocument.Parse(UiState.Serialize(c, Flags()));
         var arr = doc.RootElement.GetProperty("state").GetProperty("history").GetProperty("AA:BB:CC:00:00:01|AA:BB:CC:00:00:02");
-        Assert.Equal(UiState.HistoryPerLink, arr.GetArrayLength());
+        Assert.InRange(arr.GetArrayLength(), UiState.HistoryPerLink / 2, UiState.HistoryPerLink);
+        Assert.Equal(9, arr[0].GetArrayLength());                        // the oldest part is a slice
+        Assert.Equal(3, arr[arr.GetArrayLength() - 1].GetArrayLength()); // the newest is a single scan
+    }
+
+    [Fact]
+    public async Task Notebook_and_cable_speed_reach_the_ui()
+    {
+        var c = new ScanCoordinator(new Settings(), () => new ScanResult { Devices = DemoData.Devices(0), NicSpeeds = { ["Ethernet"] = 100 } });
+        DemoData.Seed(c.Notebook, false);
+        await c.ScanAsync();
+        using var doc = JsonDocument.Parse(UiState.Serialize(c, Flags()));
+        var st = doc.RootElement.GetProperty("state");
+        Assert.Equal(100, st.GetProperty("nicSpeeds").GetProperty("Ethernet").GetInt32());
+        Assert.True(st.GetProperty("spots")[0].GetProperty("lowest").GetInt32() > 0);
+        Assert.Equal("Washing machine on", st.GetProperty("notes")[0].GetProperty("text").GetString());
+        Assert.Equal(4, st.GetProperty("plan").GetProperty("rooms").GetArrayLength());
+        Assert.Equal(2, st.GetProperty("plan").GetProperty("places").GetProperty("AA:BB:CC:00:00:01").GetArrayLength());
     }
 
     [Fact]

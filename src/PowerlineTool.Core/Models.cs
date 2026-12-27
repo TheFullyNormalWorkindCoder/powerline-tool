@@ -5,6 +5,8 @@ public record PlcLink(string Peer, int Tx, int Rx)
 {
     public int Min => Math.Min(Tx, Rx);
     public double Avg => (Tx + Rx) / 2.0;
+    /// <summary>An adapter reports 0/0 for a partner it lists but cannot reach: "no link", not "slow".</summary>
+    public bool IsDown => Tx == 0 && Rx == 0;
 }
 
 public enum LinkQuality { Poor, Fair, Good, Excellent }

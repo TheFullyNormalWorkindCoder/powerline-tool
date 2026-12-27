@@ -27,7 +27,7 @@ static class Program
         {
             if (opts.Lang != null) settings.Language = opts.Lang;
             if (opts.Theme != null) settings.Theme = opts.Theme;
-            if (opts.Accent != null) settings.Accent = opts.Accent;
+            if (opts.Accent != null) settings.Accent = Settings.ValidAccent(opts.Accent);
         }
         L.Override = opts.Lang ?? settings.Language;
         Theme.Apply(Theme.Resolve(opts.Theme ?? settings.Theme));

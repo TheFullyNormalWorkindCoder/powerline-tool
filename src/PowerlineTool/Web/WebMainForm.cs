@@ -22,11 +22,15 @@ class WebMainForm : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly System.Windows.Forms.Timer timer = new();
     readonly NotifyIcon tray = new();
+    readonly TrayIcon trayIcon;
     IDisposable singleInstance;
     Sniffer sniff;
     DateTime? nextScanAt;
     int demoTick;
-    bool exiting, npcapMissing, trayHintShown;
+    bool exiting, npcapMissing, trayHintShown, mini, checkingRouter;
+    Rectangle boundsBeforeMini;
+
+    static readonly Size FullMinimum = new(820, 560), MiniSize = new(340, 260), MiniMinimum = new(280, 160);
 
     /// <summary>Set when WebView2 cannot start; Program then opens the classic window instead.</summary>
     public bool FallbackToClassic { get; private set; }
@@ -37,12 +41,23 @@ class WebMainForm : Form
         this.settings = settings; this.opts = opts; demo = opts.Demo;
         coord = new ScanCoordinator(settings, demo
             ? () => new ScanResult { Devices = DemoData.Devices(demoTick++), Nics = new List<string> { "Ethernet" } }
-            : () => Scanner.ScanAllDetailed(Log));
-        if (demo) DemoData.Seed(coord.History);
+            : () => Scanner.ScanAllDetailed(Log), notebook: demo ? new Notebook() : Notebook.Load());
+        if (demo)
+        {
+            DemoData.Seed(coord.History);
+            DemoData.Seed(coord.Notebook, L.T("en", "hr") == "hr");
+            settings.Names["AA:BB:CC:00:00:01"] = L.T("Study", "Radna soba");
+            settings.Names["AA:BB:CC:00:00:02"] = L.T("Living room", "Dnevni boravak");
+            settings.Names["AA:BB:CC:00:00:03"] = L.T("Bedroom", "Spavaća soba");
+        }
+        else if (settings.LogHistory)
+        {
+            try { coord.LoadHistory(Settings.HistoryPath); } catch (IOException) { /* the log is locked or unreadable: start with an empty chart */ }
+        }
 
         Text = "Powerline Tool" + (demo ? "  (demo)" : "");
         Size = new Size(Math.Max(settings.Width, 1000), Math.Max(settings.Height, 700));
-        MinimumSize = new Size(820, 560);
+        MinimumSize = FullMinimum;
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
 
@@ -50,7 +65,7 @@ class WebMainForm : Form
         TopMost = settings.AlwaysOnTop;
         Controls.Add(web);
 
-        tray.Icon = Icon ?? SystemIcons.Application; tray.Text = "Powerline Tool"; tray.Visible = !demo;
+        trayIcon = new TrayIcon(tray, Icon ?? SystemIcons.Application); tray.Text = "Powerline Tool"; tray.Visible = !demo;
         var menu = new ContextMenuStrip();
         menu.Items.Add(L.T("Open", "Otvori"), null, (_, _) => ShowFromTray());
         menu.Items.Add(L.T("Scan now", "Skeniraj odmah"), null, (_, _) => _ = ScanNowAsync());
@@ -62,7 +77,7 @@ class WebMainForm : Form
         timer.Tick += (_, _) => _ = ScanNowAsync();
         FormClosing += OnFormClosing;
         Load += async (_, _) => await InitWebAsync();
-        HandleCreated += (_, _) => Theme.TitleBar(this);
+        HandleCreated += (_, _) => Theme.TitleBar(this, BackColor);
         if (!demo) singleInstance = SingleInstance.Listen(() => { if (IsHandleCreated) BeginInvoke(ShowFromTray); });
     }
 
@@ -70,9 +85,9 @@ class WebMainForm : Form
     void ApplyChrome()
     {
         var dark = Theme.Dark;
-        BackColor = dark ? Color.FromArgb(0x09, 0x0E, 0x13) : Color.FromArgb(0xED, 0xF2, 0xF7);
+        BackColor = dark ? Color.FromArgb(0x26, 0x2A, 0x2D) : Color.FromArgb(0xDF, 0xE2, 0xE1);   // --bg in ui/app.css
         web.DefaultBackgroundColor = BackColor;
-        if (IsHandleCreated) Theme.TitleBar(this);
+        if (IsHandleCreated) Theme.TitleBar(this, BackColor);
     }
 
     // ---------------------------------------------------------------- WebView2 setup
@@ -150,8 +165,17 @@ class WebMainForm : Form
         if (core != null && !IsDisposed) core.PostWebMessageAsJson(json);
     }
 
-    UiFlags Flags() => new(Updater.CurrentVersion, demo, nextScanAt, sniff != null, npcapMissing, Startup.IsEnabled());
-    void PushState() => Post(UiState.Build(coord, Flags()));
+    UiFlags Flags() => new(Updater.CurrentVersion, demo, nextScanAt, sniff != null, npcapMissing, Startup.IsEnabled(), mini);
+    void PushState()
+    {
+        Post(UiState.Build(coord, Flags()));
+        var s = Summary.Of(coord.Devices);
+        trayIcon.Show(settings.TrayNumber && s.Links > s.DownLinks ? s.WeakestMbps : null, settings.WarnBelowMbps);
+        var tip = s.Links == 0 ? "Powerline Tool" : s.WeakestFrom == ""
+            ? L.T("No link to the other adapter", "Nema veze s drugim adapterom")
+            : L.F("Slowest link: {0} Mbps\n{1} – {2}", "Najsporija veza: {0} Mbps\n{1} – {2}", s.WeakestMbps, settings.NameOf(s.WeakestFrom), settings.NameOf(s.WeakestTo));
+        tray.Text = tip.Length > 127 ? tip[..127] : tip;
+    }
     void Log(string line) => Post(new { type = "log", line = $"{DateTime.Now:HH:mm:ss}  {line}" });
     void Toast(string kind, string title, string text = null) => Post(new { type = "toast", kind, title, text });
 
@@ -172,19 +196,40 @@ class WebMainForm : Form
                 case "scan": _ = ScanNowAsync(); break;
                 case "settings": ApplySettings(root.GetProperty("settings")); break;
                 case "rename": Rename(root.GetProperty("mac").GetString(), root.GetProperty("name").GetString()); break;
-                case "clearHistory": coord.ClearHistory(); PushState(); break;
+                case "clearHistory": coord.ClearHistory(); Save(); PushState(); break;
                 case "copy": try { Clipboard.SetText(root.GetProperty("text").GetString() ?? ""); } catch { } break;
                 case "open": { var u = root.GetProperty("url").GetString(); if (Updater.IsAllowedUrl(u)) Updater.Open(u); break; }
                 case "openFolder": Directory.CreateDirectory(Settings.Dir); Process.Start("explorer.exe", Settings.Dir); break;
                 case "checkUpdates": _ = CheckUpdatesAsync(); break;
                 case "export": Export(root.GetProperty("format").GetString()); break;
+                case "checkRouter": _ = CheckRouterAsync(); break;
+                case "mini": SetMini(root.GetProperty("on").GetBoolean()); break;
+                case "addSpot":
+                {
+                    int N(string k) => root.GetProperty(k).GetInt32();
+                    coord.Notebook.AddSpot(root.GetProperty("name").GetString(), root.GetProperty("mac").GetString(), root.GetProperty("peer").GetString(),
+                                           UiState.Ms(DateTime.Now), N("tx"), N("rx"), N("lowest"), N("samples"), N("lost"));
+                    SaveNotebook(); break;
+                }
+                case "removeSpot": coord.Notebook.RemoveSpot(root.GetProperty("id").GetString()); SaveNotebook(); break;
+                case "addNote": coord.Notebook.AddNote(root.GetProperty("text").GetString(), UiState.Ms(DateTime.Now)); SaveNotebook(); break;
+                case "removeNote": coord.Notebook.RemoveNote(root.GetProperty("id").GetString()); SaveNotebook(); break;
+                case "place": coord.Notebook.Place(root.GetProperty("mac").GetString(), root.GetProperty("x").GetDouble(), root.GetProperty("y").GetDouble()); SaveNotebook(); break;
+                case "putRoom":
+                {
+                    double F(string k) => root.GetProperty(k).GetDouble();
+                    coord.Notebook.PutRoom(root.TryGetProperty("id", out var rid) ? rid.GetString() : null, root.GetProperty("name").GetString(), F("x"), F("y"), F("w"), F("h"));
+                    SaveNotebook(); break;
+                }
+                case "removeRoom": coord.Notebook.RemoveRoom(root.GetProperty("id").GetString()); SaveNotebook(); break;
+                case "clearPlan": coord.Notebook.ClearPlan(); SaveNotebook(); break;
                 case "sniff": ToggleSniff(root.GetProperty("on").GetBoolean()); break;
                 case "saveText": SaveText(root.GetProperty("filename").GetString(), root.GetProperty("filter").GetString(), root.GetProperty("content").GetString()); break;
                 case "testNotification": TestNotification(); break;
                 case "resetSettings":
                     settings.ResetPreferences();
                     L.Override = settings.Language; Theme.Apply(Theme.Resolve(settings.Theme)); ApplyChrome();
-                    TopMost = settings.AlwaysOnTop; Save(); ScheduleNextIfIdle(); PushState();
+                    TopMost = settings.AlwaysOnTop || mini; Save(); ScheduleNextIfIdle(); PushState();
                     break;
             }
         }
@@ -238,6 +283,7 @@ class WebMainForm : Form
     {
         ChangeKind.DeviceAppeared => L.F("{0} came online", "{0} je online", settings.NameOf(c.Mac)),
         ChangeKind.DeviceLost => L.F("{0} went offline", "{0} je offline", settings.NameOf(c.Mac)),
+        ChangeKind.LinkDown => L.F("No link between {0} and {1}", "Nema veze: {0} – {1}", settings.NameOf(c.Mac), settings.NameOf(c.Peer)),
         ChangeKind.LinkLow => L.F("Link {0} ↔ {1} dropped to {2} Mbps", "Veza {0} ↔ {1} pala je na {2} Mbps", settings.NameOf(c.Mac), settings.NameOf(c.Peer), c.Mbps),
         _ => L.F("Link {0} ↔ {1} recovered ({2} Mbps)", "Veza {0} ↔ {1} se oporavila ({2} Mbps)", settings.NameOf(c.Mac), settings.NameOf(c.Peer), c.Mbps),
     };
@@ -245,9 +291,10 @@ class WebMainForm : Form
     /// <summary>In-window toasts come from the page; a tray balloon is only for when the window is out of sight.</summary>
     void Announce(List<NetworkChange> changes)
     {
-        if (changes.Count == 0 || !settings.Notify || demo) return;
+        changes = changes.Where(c => settings.WantsNotice(c, TimeOnly.FromDateTime(DateTime.Now))).ToList();
+        if (changes.Count == 0 || demo) return;
         if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus) return;
-        bool bad = changes.Any(c => c.Kind is ChangeKind.DeviceLost or ChangeKind.LinkLow);
+        bool bad = changes.Any(c => c.IsBad);
         tray.BalloonTipTitle = "Powerline Tool";
         tray.BalloonTipText = string.Join("\n", changes.Take(4).Select(Describe));
         tray.BalloonTipIcon = bad ? ToolTipIcon.Warning : ToolTipIcon.Info;
@@ -266,13 +313,24 @@ class WebMainForm : Form
                 case "intervalSec": settings.IntervalSec = Math.Clamp(v.GetInt32(), 3, 600); break;
                 case "theme": settings.Theme = v.GetString() is "light" or "dark" ? v.GetString() : "system"; break;
                 case "language": settings.Language = v.GetString() is "en" or "hr" ? v.GetString() : "auto"; break;
-                case "accent": settings.Accent = v.GetString() is "blue" or "violet" or "green" or "orange" or "pink" ? v.GetString() : "teal"; break;
+                case "accent": settings.Accent = Settings.ValidAccent(v.GetString()); break;
                 case "warnBelowMbps": settings.WarnBelowMbps = Math.Clamp(v.GetInt32(), 1, 1000); break;
                 case "notify": settings.Notify = v.GetBoolean(); break;
                 case "minimizeToTray": settings.MinimizeToTray = v.GetBoolean(); break;
                 case "logHistory": settings.LogHistory = v.GetBoolean(); break;
                 case "reduceMotion": settings.ReduceMotion = v.GetBoolean(); break;
-                case "alwaysOnTop": settings.AlwaysOnTop = v.GetBoolean(); TopMost = settings.AlwaysOnTop; break;
+                case "alwaysOnTop": settings.AlwaysOnTop = v.GetBoolean(); TopMost = settings.AlwaysOnTop || mini; break;
+                case "notifyDevices": settings.NotifyDevices = v.GetBoolean(); break;
+                case "notifyLinks": settings.NotifyLinks = v.GetBoolean(); break;
+                case "quietHours": settings.QuietHours = v.GetBoolean(); break;
+                case "quietFrom": if (QuietHours.TryParse(v.GetString(), out _)) settings.QuietFrom = v.GetString(); break;
+                case "quietTo": if (QuietHours.TryParse(v.GetString(), out _)) settings.QuietTo = v.GetString(); break;
+                case "confirmScans": settings.ConfirmScans = Math.Clamp(v.GetInt32(), 1, 5); break;
+                case "keepMissing": settings.KeepMissing = Math.Clamp(v.GetInt32(), 1, 20); break;
+                case "unit": settings.Unit = v.GetString() == "mbs" ? "mbs" : "mbps"; break;
+                case "textSize": if (Settings.TextSizes.Contains(v.GetInt32())) settings.TextSize = v.GetInt32(); break;
+                case "hideMacs": settings.HideMacs = v.GetBoolean(); break;
+                case "trayNumber": settings.TrayNumber = v.GetBoolean(); break;
                 case "ui": settings.Ui = v.GetString() == "classic" ? "classic" : "web"; break;
                 case "startWithWindows":
                     try { Startup.Set(v.GetBoolean()); } catch (Exception ex) { Toast("warn", L.T("Could not change startup setting", "Nije moguće promijeniti pokretanje"), ex.Message); }
@@ -304,10 +362,59 @@ class WebMainForm : Form
         if (demo) return;
         try
         {
-            if (WindowState == FormWindowState.Normal) { settings.Width = Width; settings.Height = Height; }
+            if (WindowState == FormWindowState.Normal && !mini) { settings.Width = Width; settings.Height = Height; }
             settings.Save();
         }
         catch (Exception ex) { Log("Settings: " + ex.Message); }
+    }
+
+    void SaveNotebook()
+    {
+        if (!demo)
+            try { coord.Notebook.Save(); }
+            catch (Exception ex) { Toast("bad", L.T("Could not save your notes", "Bilješke nisu spremljene"), ex.Message); }
+        PushState();
+    }
+
+    /// <summary>A small window that stays on top, for carrying a laptop around while trying sockets.</summary>
+    void SetMini(bool on)
+    {
+        if (on == mini) return;
+        mini = on;
+        if (on)
+        {
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            boundsBeforeMini = Bounds;
+            var area = Screen.FromControl(this).WorkingArea;
+            MinimumSize = MiniMinimum;
+            Bounds = new Rectangle(area.Right - MiniSize.Width - 16, area.Bottom - MiniSize.Height - 16, MiniSize.Width, MiniSize.Height);
+        }
+        else
+        {
+            Bounds = boundsBeforeMini;
+            MinimumSize = FullMinimum;
+        }
+        TopMost = on || settings.AlwaysOnTop;
+        PushState();
+    }
+
+    async Task CheckRouterAsync()
+    {
+        if (checkingRouter) return;
+        checkingRouter = true;
+        try
+        {
+            var report = demo ? await DemoRouterAsync() : await RouterCheck.RunAsync(coord.Last.Nics);
+            Post(new { type = "router", report });
+        }
+        catch (Exception ex) { Log("Router check: " + ex.Message); Post(new { type = "router", report = (RouterReport)null }); }
+        finally { checkingRouter = false; }
+    }
+
+    static async Task<RouterReport> DemoRouterAsync()
+    {
+        await Task.Delay(1200);
+        return RouterReport.From("192.168.1.1", "Ethernet", true, new long?[] { 3, 4, 3, 5, 3, 4, 11, 3, 4, 3, 3, 4, 3, 6, 3, 4, 3, 3, 4, 3 });
     }
 
     async Task CheckUpdatesAsync()
@@ -391,7 +498,12 @@ class WebMainForm : Form
     }
 
     // ---------------------------------------------------------------- window / tray
-    void ShowFromTray() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    void ShowFromTray()
+    {
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
 
     protected override void OnShown(EventArgs e)
     {
@@ -415,6 +527,6 @@ class WebMainForm : Form
         if (!FallbackToClassic) Save();
         sniff?.Dispose();
         singleInstance?.Dispose();
-        tray.Visible = false; tray.Dispose();
+        tray.Visible = false; tray.Dispose(); trayIcon.Dispose();
     }
 }

@@ -14,6 +14,7 @@ class MainForm : Form
     readonly Options opts;
     readonly bool demo;
     readonly HistoryStore history = new();
+    readonly ChangeDetector detector = new();
     List<PlcDevice> devices = new();
     int demoTick;
     bool busy, exiting, npcapWarned, trayHintShown, refreshingCombo;
@@ -335,7 +336,7 @@ class MainForm : Form
         try
         {
             var result = demo ? DemoData.Devices(demoTick++) : await Task.Run(() => Scanner.ScanAll(Log));
-            var changes = ChangeDetector.Diff(devices, result, settings.WarnBelowMbps);
+            var changes = detector.Update(result, settings.WarnBelowMbps, settings.ConfirmScans);
             devices = result;
             var now = DateTime.Now;
             history.Add(now, devices);
@@ -371,6 +372,7 @@ class MainForm : Form
     {
         ChangeKind.DeviceAppeared => L.F("{0} came online", "{0} je online", settings.NameOf(c.Mac)),
         ChangeKind.DeviceLost => L.F("{0} went offline", "{0} je offline", settings.NameOf(c.Mac)),
+        ChangeKind.LinkDown => L.F("No link between {0} and {1}", "Nema veze: {0} – {1}", settings.NameOf(c.Mac), settings.NameOf(c.Peer)),
         ChangeKind.LinkLow => L.F("Link {0} ↔ {1} dropped to {2} Mbps", "Veza {0} ↔ {1} pala je na {2} Mbps", settings.NameOf(c.Mac), settings.NameOf(c.Peer), c.Mbps),
         _ => L.F("Link {0} ↔ {1} recovered ({2} Mbps)", "Veza {0} ↔ {1} se oporavila ({2} Mbps)", settings.NameOf(c.Mac), settings.NameOf(c.Peer), c.Mbps),
     };
@@ -380,8 +382,10 @@ class MainForm : Form
         if (changes.Count == 0) return;
         var lines = changes.Select(Describe).ToList();
         foreach (var l in lines) Log(l);
-        if (!settings.Notify || demo) return;
-        bool bad = changes.Any(c => c.Kind is ChangeKind.DeviceLost or ChangeKind.LinkLow);
+        if (demo) return;
+        lines = changes.Where(c => settings.WantsNotice(c, TimeOnly.FromDateTime(DateTime.Now))).Select(Describe).ToList();
+        if (lines.Count == 0) return;
+        bool bad = changes.Any(c => c.IsBad);
         tray.BalloonTipTitle = "Powerline Tool";
         tray.BalloonTipText = string.Join("\n", lines.Take(4));
         tray.BalloonTipIcon = bad ? ToolTipIcon.Warning : ToolTipIcon.Info;

@@ -2,6 +2,33 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer](https://semver.org/).
 
+## [1.3.0] - Unreleased
+
+### Added
+- **Find a socket:** name a wall socket, measure it with eight quick scans, compare. Results are ranked by the weaker direction and kept.
+- **Floor plan:** adapters can be dragged into place (or moved with the arrow keys) and rooms drawn around them. Replaces the automatic map.
+- **Notes** on the history chart, to catch the appliance that disturbs a link.
+- **Router check:** 20 pings to the default gateway, on request only. Says so when Windows did not use the cable.
+- **Mini window** (`M`), always on top.
+- History ranges up to **24 hours**, how often the link was up, its usual swing and the share of time below the limit. With *Remember readings* on, the last day is loaded back from `history.csv` after a restart.
+- Settings: Mbps or MB/s, text size, hide MAC addresses, which notifications to show, quiet hours, how many slow scans in a row raise an alert, how long a silent adapter stays listed, the slowest speed as tray icon.
+- The speed of the network cable is read and mentioned when it is the bottleneck.
+- `tools/preview-ui.mjs` serves the interface to a browser. The demo host moved to `ui/demo.js`.
+
+### Changed
+- **New look.** The device cards, gauge and gradients are gone. The first page is a wiring diagram in the wire colours of a house installation (brown sends, blue receives, green-yellow runs while scanning), and its headline names the adapter that needs attention.
+- Accent colours are plain, and the default is graphite. A saved "teal", the old default, becomes graphite.
+- A slow link is reported after two scans in a row by default instead of one.
+- A link that breaks is reported as "no link", no longer as "dropped to 0 Mbps".
+
+### Fixed
+- An adapter that came back after *every* adapter had disappeared was not reported.
+- When only one end of a link reported 0/0, the change detector could raise a false alarm.
+- A refresh in the middle of dragging a slider took the slider away.
+- Diagnostics could contain raw frames, and with them whole MAC addresses, from the log. They are now cut out.
+- The history chart drew a line across the time when the computer was asleep.
+- Settings are written to a temporary file first, so a crash cannot leave half a file.
+
 ## [1.2.0] - 2026-10-03
 
 ### Added

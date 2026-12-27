@@ -8,7 +8,7 @@ namespace PowerlineTool.Core;
 public class DeviceMemory
 {
     readonly Dictionary<string, PlcDevice> known = new();
-    public int MaxMissed { get; }
+    public int MaxMissed { get; set; }
 
     public DeviceMemory(int maxMissed = 3) => MaxMissed = maxMissed;
 

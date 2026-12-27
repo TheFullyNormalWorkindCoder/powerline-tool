@@ -25,8 +25,8 @@ function Shot([string]$name, [string[]]$appArgs) {
     throw "no screenshot written: $name"
 }
 
-Shot 'screenshot'          @('--page=devices',  '--theme=dark')
-Shot 'screenshot-light'    @('--page=devices',  '--theme=light', '--accent=blue')
-Shot 'screenshot-map'      @('--page=map',      '--theme=dark')
-Shot 'screenshot-history'  @('--page=history',  '--theme=dark', '--accent=violet')
-Shot 'screenshot-settings' @('--page=settings', '--theme=light')
+Shot 'screenshot'          @('--page=devices',  '--theme=light')
+Shot 'screenshot-finder'   @('--page=finder',   '--theme=dark')
+Shot 'screenshot-map'      @('--page=map',      '--theme=light')
+Shot 'screenshot-history'  @('--page=history',  '--theme=light')
+Shot 'screenshot-settings' @('--page=settings', '--theme=dark')

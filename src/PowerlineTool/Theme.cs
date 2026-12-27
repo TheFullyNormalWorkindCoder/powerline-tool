@@ -80,4 +80,11 @@ static class Theme
     {
         try { int v = Dark ? 1 : 0; DwmSetWindowAttribute(f.Handle, 20, ref v, sizeof(int)); } catch { }
     }
+
+    /// <summary>Paints the title bar in the page's own colour (Windows 11), so window and page read as one piece.</summary>
+    public static void TitleBar(Form f, Color back)
+    {
+        TitleBar(f);
+        try { int v = ColorTranslator.ToWin32(back); DwmSetWindowAttribute(f.Handle, 35, ref v, sizeof(int)); } catch { }
+    }
 }

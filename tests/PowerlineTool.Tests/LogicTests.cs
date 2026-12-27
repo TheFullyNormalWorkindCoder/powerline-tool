@@ -97,11 +97,19 @@ public class ChangeDetectorTests
 {
     static PlcDevice Pair(string a, string b, int tx, int rx) => Make.Dev(a, new PlcLink(b, tx, rx));
 
+    /// <summary>What the second of two scans reports.</summary>
+    static List<NetworkChange> Diff(IReadOnlyCollection<PlcDevice> before, IReadOnlyCollection<PlcDevice> after, int warn)
+    {
+        var d = new ChangeDetector();
+        if (before != null) Assert.Empty(d.Update(before, warn));
+        return d.Update(after, warn);
+    }
+
     [Fact]
     public void First_scan_reports_nothing()
     {
-        Assert.Empty(ChangeDetector.Diff(null, new[] { Pair("A", "B", 10, 10) }, 50));
-        Assert.Empty(ChangeDetector.Diff(new List<PlcDevice>(), new[] { Pair("A", "B", 10, 10) }, 50));
+        Assert.Empty(Diff(null, new[] { Pair("A", "B", 10, 10) }, 50));
+        Assert.Empty(Diff(new List<PlcDevice>(), new[] { Pair("A", "B", 10, 10) }, 50));
     }
 
     [Fact]
@@ -109,7 +117,7 @@ public class ChangeDetectorTests
     {
         var before = new[] { Make.Dev("A"), Make.Dev("B") };
         var after = new[] { Make.Dev("A"), Make.Dev("C") };
-        var changes = ChangeDetector.Diff(before, after, 50);
+        var changes = Diff(before, after, 50);
         Assert.Contains(changes, c => c.Kind == ChangeKind.DeviceLost && c.Mac == "B");
         Assert.Contains(changes, c => c.Kind == ChangeKind.DeviceAppeared && c.Mac == "C");
     }
@@ -119,7 +127,7 @@ public class ChangeDetectorTests
     {
         var before = new[] { Pair("A", "B", 200, 200), Pair("B", "A", 200, 200) };
         var after = new[] { Pair("A", "B", 30, 40), Pair("B", "A", 40, 30) };
-        var low = ChangeDetector.Diff(before, after, 50).Where(c => c.Kind == ChangeKind.LinkLow).ToList();
+        var low = Diff(before, after, 50).Where(c => c.Kind == ChangeKind.LinkLow).ToList();
         var one = Assert.Single(low);
         Assert.Equal(30, one.Mbps);
     }
@@ -129,7 +137,7 @@ public class ChangeDetectorTests
     {
         var before = new[] { Pair("A", "B", 30, 30), Pair("B", "A", 30, 30) };
         var after = new[] { Pair("A", "B", 20, 20), Pair("B", "A", 20, 20) };
-        Assert.Empty(ChangeDetector.Diff(before, after, 50));
+        Assert.Empty(Diff(before, after, 50));
     }
 
     [Fact]
@@ -137,7 +145,47 @@ public class ChangeDetectorTests
     {
         var before = new[] { Pair("A", "B", 30, 30), Pair("B", "A", 30, 30) };
         var after = new[] { Pair("A", "B", 120, 120), Pair("B", "A", 120, 120) };
-        Assert.Single(ChangeDetector.Diff(before, after, 50), c => c.Kind == ChangeKind.LinkRecovered);
+        Assert.Single(Diff(before, after, 50), c => c.Kind == ChangeKind.LinkRecovered);
+    }
+
+    [Fact]
+    public void A_dip_shorter_than_the_confirmation_is_not_reported()
+    {
+        var d = new ChangeDetector();
+        d.Update(new[] { Pair("A", "B", 200, 200) }, 50, 2);
+        Assert.Empty(d.Update(new[] { Pair("A", "B", 20, 200) }, 50, 2));
+        Assert.Empty(d.Update(new[] { Pair("A", "B", 200, 200) }, 50, 2));
+        Assert.Empty(d.Update(new[] { Pair("A", "B", 20, 200) }, 50, 2));   // the earlier dip must not count
+        Assert.Equal(ChangeKind.LinkLow, Assert.Single(d.Update(new[] { Pair("A", "B", 25, 200) }, 50, 2)).Kind);
+        Assert.Empty(d.Update(new[] { Pair("A", "B", 25, 200) }, 50, 2));
+    }
+
+    [Fact]
+    public void A_dead_link_is_reported_as_down_not_as_slow()
+    {
+        var c = Assert.Single(Diff(new[] { Pair("A", "B", 200, 200) }, new[] { Pair("A", "B", 0, 0) }, 50));
+        Assert.Equal(ChangeKind.LinkDown, c.Kind);
+        Assert.True(c.IsBad && c.IsLinkChange);
+    }
+
+    [Fact]
+    public void One_end_saying_zero_does_not_beat_a_rate_from_the_other_end() =>
+        Assert.Empty(Diff(new[] { Pair("A", "B", 200, 200), Pair("B", "A", 200, 200) }, new[] { Pair("A", "B", 0, 0), Pair("B", "A", 190, 200) }, 50));
+
+    [Fact]
+    public void Readings_left_over_from_an_earlier_scan_are_ignored()
+    {
+        var old = Pair("A", "B", 10, 10); old.LinksStale = true;
+        Assert.Empty(Diff(new[] { Pair("A", "B", 200, 200) }, new[] { old }, 50));
+    }
+
+    [Fact]
+    public void Coming_back_after_everything_was_gone_is_reported()
+    {
+        var d = new ChangeDetector();
+        d.Update(new[] { Make.Dev("A") }, 50);
+        Assert.Single(d.Update(Array.Empty<PlcDevice>(), 50), c => c.Kind == ChangeKind.DeviceLost);
+        Assert.Single(d.Update(new[] { Make.Dev("A") }, 50), c => c.Kind == ChangeKind.DeviceAppeared);
     }
 
     [Fact]
@@ -145,7 +193,7 @@ public class ChangeDetectorTests
     {
         var before = new[] { Make.Dev("A"), Make.Dev("B") };
         var after = new[] { Pair("A", "B", 10, 10), Pair("B", "A", 10, 10) };
-        Assert.Single(ChangeDetector.Diff(before, after, 50), c => c.Kind == ChangeKind.LinkLow);
+        Assert.Single(Diff(before, after, 50), c => c.Kind == ChangeKind.LinkLow);
     }
 }
 
@@ -286,7 +334,7 @@ public class SettingsTests
         s.Names["AA:BB"] = "Kitchen";
         s.ResetPreferences();
         Assert.Equal("system", s.Theme);
-        Assert.Equal("teal", s.Accent);
+        Assert.Equal(Settings.DefaultAccent, s.Accent);
         Assert.False(s.AutoRefresh);
         Assert.False(s.AlwaysOnTop);
         Assert.Equal(50, s.WarnBelowMbps);
