@@ -13,6 +13,9 @@ src/
 │   ├── ChangeDetector.cs     follows the network from scan to scan (lost, back, link low, down, recovered), with confirmation
 │   ├── History.cs            rate history per link, thinning for the chart, CSV log and reading it back
 │   ├── Notebook.cs           measured sockets, notes and the floor plan (notebook.json)
+│   ├── BcmControl.cs         messages that read details or change something: restart, lights, network key
+│   ├── AdapterControl.cs     those messages in a safe order, with checks; pairing over the cable
+│   ├── DemoAdapters.cs       pretends to be adapters for --demo
 │   ├── RouterCheck.cs        pings the default gateway on request
 │   ├── QuietHours.cs, SafeFile.cs
 │   ├── Settings.cs           settings.json and device names
@@ -67,7 +70,7 @@ The subject is house wiring, so the look is taken from there. Keep to it when ad
 ## Design rules
 
 - **Core has no UI and no Windows-only API**, so the logic is testable on any machine. Parsing functions take bytes and return values; only `NicSession` and `Scanner` touch Npcap.
-- **Read-only.** There is no code path that writes to an adapter.
+- **Scanning only reads.** Everything that writes goes through `AdapterControl`: far adapters first and the one at this computer last, results read back, no scan in between (`ScanCoordinator.ExclusiveAsync`).
 - **Fail soft.** Truncated or unexpected frames return "nothing" instead of throwing; settings fall back to defaults; if WebView2 cannot start, the classic window opens.
 - **Say what is wrong.** An empty screen always comes with a reason (no wired card, Npcap missing, nobody answered, another program running).
 - **Everything user-visible is localised**: `ui/i18n.js` for the web interface, `L.T("English", "Hrvatski")` in C#.

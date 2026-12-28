@@ -35,9 +35,9 @@ Pronađi powerline adaptere, prati pravu brzinu svake veze i dobij obavijest kad
 </tr>
 </table>
 
-## Novo u 1.3
+## Novo u 1.4
 
-Novo sučelje sa shemom žica, **Nađi utičnicu**, **tlocrt**, bilješke na povijesti od 24 sata, **provjera routera**, mali prozor i više postavki. [Cijeli popis](docs/releases/v1.3.0.md) · [popis promjena](CHANGELOG.md)
+Stranica **Upravljanje**: restart adaptera, paljenje i gašenje lampica, vlastita lozinka mreže, uparivanje novog adaptera preko kabela te prikaz firmwarea, čipa i vremena rada. Program sada i upozorava ako mreža još ima tvorničku lozinku. [Popis promjena](CHANGELOG.md)
 
 ## Zašto
 
@@ -47,7 +47,7 @@ tpPLC često ne vidi adaptere koji rade, zaglavi nakon nekoliko skeniranja i tre
 - **Ponavlja i pamti.** Izgubljen odgovor ne uzrokuje nestanak adaptera: ostaje na zaslonu kao "nije viđen" nekoliko skeniranja, a prazno skeniranje se jednom ponovi prije nego mu povjeruje.
 - **Razgovara s adapterima izravno** (sirovi Ethernet okviri preko Npcapa), bez pozadinskog procesa koji se može razići s prozorom.
 - **Kaže što nije u redu.** "Odgovara samo lokalni adapter", "partner ne odgovara", "tpPLC je istovremeno pokrenut", "Npcap nedostaje": prazan zaslon uvijek dolazi s razlogom.
-- **Samo čita.** Adapterima postavlja samo upite, nikad ne mijenja lozinke, postavke ni firmware.
+- **Pita prije nego što nešto promijeni.** Skeniranje samo čita. Restart, lampice, lozinka i uparivanje događaju se kad klikneš njihov gumb i potvrdiš. Firmware nikad ne instalira.
 - **Bez telemetrije i računa.** Na internet ide samo za "Provjeri ažuriranja", i to samo kad klikneš. "Provjeri router" pinga tvoj vlastiti router, također samo na klik.
 
 ## Mogućnosti
@@ -65,6 +65,13 @@ tpPLC često ne vidi adaptere koji rade, zaglavi nakon nekoliko skeniranja i tre
 - **Provjera routera**: 20 pingova pokazuje kašnjenje i gubitke cijelog puta i upozorava ako su Windowsi koristili Wi-Fi umjesto kabela
 - **Tlocrt** s tvojim sobama; adaptere pomičeš mišem ili strelicama
 - **Mali prozor** koji ostaje na vrhu dok hodaš po stanu s laptopom
+
+**Upravljaj adapterima** (samo Broadcom)
+- **Restart** jednog ili svih, uz prikaz koliko dugo svaki radi
+- **Lampice** upaljene ili ugašene. Adapter se zbog toga restarta, kao i kod tpPLC-a
+- **Lozinka mreže**: upozorava na tvorničku, predlaže jaku, upisuje je prvo na udaljene adaptere pa na bliži i čeka da se svi vrate. Program je ne sprema. Ista lozinka radi i u tpPLC-u
+- **Dodaj adapter** preko mrežnog kabela, bez tipke Pair i bez upisivanja lozinke
+- **Firmware**: verzija, datum i čip. Instalaciju prepušta TP-Linkovu alatu, jer neuspjelo ažuriranje može uništiti adapter
 
 **Drži je na oku**
 - **Automatsko skeniranje**; pauza i nastavak jednim klikom
@@ -108,10 +115,13 @@ Sve niže testirala je **jedna osoba na jednom računalu**. Sve što nije u prvo
 | Sučelje verzije 1.3: shema žica, traženje utičnice, tlocrt, povijest i bilješke, postavke, mali prozor | demo podaci, u pregledniku i u pravom prozoru |
 | 1.3 na pravom paru TL-PA7017: skeniranje, obje brzine, imena adaptera, stranica Adapteri | ✅ |
 | Nađi utičnicu uz seljenje pravog adaptera | nije testirano |
+| Stranica Upravljanje: firmware, čip, vrijeme rada; gašenje i paljenje lampica; restart svakog adaptera | ✅ na pravom paru TL-PA7017, svaka promjena provjerena čitanjem. Adapteri su se vratili za oko 7 sekundi |
+| Lozinka mreže | upis ključa testiran je na paru **s ključem koji već ima**. Promjena u drugu lozinku: samo jedinični testovi i demo podaci |
+| Dodaj adapter | čitanje ključa mreže testirano je na paru; ostalo samo u jediničnim testovima i na demo podacima |
 | Provjera routera | pokrenuta na pravoj mreži, preko kabela i preko Wi-Fi-ja (što je sama primijetila i javila) |
 | Pogled "veza nedostupna" (partner koji lokalni adapter navodi s 0/0 i ne odgovara) | simulirano u pregledniku; na pravoj mreži adapter je to nakratko pokazao, prije nego što je pogled postojao |
 | Mreža s dva adaptera nacrtana **novim** sučeljem iz živih podataka | živo čitanje dvaju adaptera provjereno je bez sučelja; u trenutku kad je novi prozor pokrenut, udaljeni adapter nije odgovarao |
-| Memorija uređaja, ponovni pokušaj, otkrivanje promjena, pohrana povijesti, datoteka postavki, CSV format, JSON stanje | jedinični testovi (99, zajedno s upozorenjima, tihim satima, bilježnicom i sažimanjem duge povijesti) s okvirima i vrijednostima po uzoru na snimku, ne uživo |
+| Memorija uređaja, ponovni pokušaj, otkrivanje promjena, pohrana povijesti, datoteka postavki, CSV format, JSON stanje | jedinični testovi (127, zajedno s upravljanjem adapterima, upozorenjima, tihim satima, bilježnicom i sažimanjem duge povijesti) s okvirima i vrijednostima po uzoru na snimku, ne uživo |
 
 | **Nije testirano** | |
 |---|---|
@@ -148,14 +158,14 @@ Windows SmartScreen može upozoriti na nepotpisanu aplikaciju nepoznatog izdava�
 | Radnja | Kako |
 |---|---|
 | Skeniraj odmah | **Skeniraj**, `F5` ili `R` |
-| Promjena stranice | kartice, ili `1` do `5` |
+| Promjena stranice | kartice, ili `1` do `6` |
 | Pronađi bilo koju naredbu | `Ctrl+K` ili `/` |
 | Preimenuj, kopiraj MAC, povijest adaptera | klikni adapter na shemi |
 | Mali prozor | `M` |
 | Što se promijenilo i tehnički zapisnik | *Događaji* u statusnoj traci, ili `L` |
 | Pomoć s prečacima | `?` |
 
-Prekidači naredbenog retka: `--demo` (izmišljeni uređaji), `--lang=en` ili `--lang=hr`, `--theme=light` ili `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=datoteka.png` (spremi sliku prozora i izađi).
+Prekidači naredbenog retka: `--demo` (izmišljeni uređaji), `--lang=en` ili `--lang=hr`, `--theme=light` ili `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|control|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=datoteka.png` (spremi sliku prozora i izađi).
 
 Datoteke su u `%APPDATA%\PowerlineTool`: `settings.json` (postavke i imena adaptera), `notebook.json` (izmjerene utičnice, bilješke, tlocrt), `WebView2\` (profil web prikaza) i, ako je uključeno, `history.csv`.
 
@@ -194,7 +204,7 @@ Ponovno generiranje snimki zaslona: `powershell -File tools/make-screenshots.ps1
 
 ## Kako radi
 
-Adapteri odgovaraju na nekoliko upravljačkih poruka poslanih kao sirovi Ethernet okviri. Broadcomov protokol je otkriven snimanjem onoga što tpPLC šalje na autorovoj vlastitoj mreži i ponavljanjem upita koji samo čitaju. Što se zna, a što je još pretpostavka, piše u **[docs/PROTOCOL.md](docs/PROTOCOL.md)**, a raspored koda i kako web sučelje razgovara s C#-om u **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (oboje na engleskom).
+Adapteri odgovaraju na nekoliko upravljačkih poruka poslanih kao sirovi Ethernet okviri. Broadcomov protokol je otkriven snimanjem onoga što tpPLC šalje na autorovoj vlastitoj mreži te iz javne dokumentacije projekta [pla-util](https://github.com/serock/pla-util). Što se zna, a što je još pretpostavka, piše u **[docs/PROTOCOL.md](docs/PROTOCOL.md)**, a raspored koda i kako web sučelje razgovara s C#-om u **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (oboje na engleskom).
 
 ## Poznata ograničenja
 
@@ -202,7 +212,8 @@ Adapteri odgovaraju na nekoliko upravljačkih poruka poslanih kao sirovi Etherne
 - Koji je adapter "lokalni" određuje se heuristikom koja se na testiranom paru poklapa s tpPLC-om, ali nije dokazana općenito.
 - Brzine su prikazane kako ih adapter javlja (`vrijednost & 0x3FFF`). Na testiranom paru poklapaju se s tpPLC-om (oko 210 prema 212 Mbps), ali značenje gornjih bitova je pretpostavka.
 - Partner koji nikad ne odgovori na prvo otkrivanje poznat je samo po MAC adresi koju lokalni adapter navodi, pa se prikazuje bez firmwarea.
-- Nema ažuriranja firmwarea, promjene lozinke, LED-a, restarta ni štednje energije. Te naredbe nisu snimljene, a alat je namjerno samo za čitanje.
+- Nema ažuriranja firmwarea ni štednje energije. Restart, lampice, lozinka i uparivanje rade samo na Broadcom adapterima, i ne u klasičnom prozoru.
+- Adapter svoj ključ mreže daje svakom računalu koje je na njega spojeno kabelom. Lozinka štiti od stranaca na strujnim vodovima, ne od ljudi u tvojoj kućnoj mreži.
 - Qualcomm putanja koda nikad nije pokrenuta na pravom adapteru.
 
 ## Komponente trećih strana

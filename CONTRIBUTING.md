@@ -31,7 +31,7 @@ The code layout is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Guidelines
 
-- Keep the tool **read-only**. Anything that writes to an adapter (passwords, firmware, reset) needs a clear confirmation in the UI and should be discussed in an issue first.
+- Scanning must stay read-only. Anything that writes to an adapter needs a clear confirmation in the UI, belongs in `BcmControl` / `AdapterControl`, and should be discussed in an issue first. No firmware installation.
 - Protocol code goes in `PowerlineTool.Core` as small pure functions with a unit test (use a real captured frame with the MAC addresses replaced).
 - Mark anything in `docs/PROTOCOL.md` that is a guess as a guess.
 - User-visible strings go in `src/PowerlineTool/ui/i18n.js` (both languages). The classic window uses `L.T("English", "Hrvatski")`.

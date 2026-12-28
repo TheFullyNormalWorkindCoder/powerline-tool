@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 namespace PowerlineTool;
 
-/// <summary>Command-line switches: --demo --lang=en|hr --theme=light|dark --page=devices|finder|map|history|settings|about --minimized --classic</summary>
+/// <summary>Command-line switches: --demo --lang=en|hr --theme=light|dark --page=devices|finder|map|history|control|settings|about --minimized --classic</summary>
 record Options(bool Demo, string Lang, string Theme, string Page, bool Minimized, bool Classic = false, string Shot = null, bool DevTools = false, string Accent = null)
 {
     public static Options Parse(string[] args)
@@ -87,7 +87,7 @@ static class Updater
     /// <summary>Only addresses this project itself points users to are ever opened.</summary>
     public static bool IsAllowedUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps &&
-        (u.Host == "npcap.com" || u.Host == "github.com" && u.AbsolutePath.StartsWith("/" + Repo, StringComparison.OrdinalIgnoreCase));
+        (u.Host == "npcap.com" || u.Host == "www.tp-link.com" && u.AbsolutePath.StartsWith("/support/", StringComparison.Ordinal) || u.Host == "github.com" && u.AbsolutePath.StartsWith("/" + Repo, StringComparison.OrdinalIgnoreCase));
 
     public static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 }

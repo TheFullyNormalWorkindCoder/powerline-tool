@@ -72,6 +72,18 @@ public class ScanCoordinator
         finally { lock (gate) scanning = false; }
     }
 
+    /// <summary>Runs something that must not overlap with a scan. Waits for a running one, and holds back new ones until it is done.</summary>
+    public async Task<T> ExclusiveAsync<T>(Func<T> work)
+    {
+        while (true)
+        {
+            lock (gate) if (!scanning) { scanning = true; break; }
+            await Task.Delay(50);
+        }
+        try { return await Task.Run(work); }
+        finally { lock (gate) scanning = false; }
+    }
+
     /// <summary>Brings back the last day from the CSV log, so the chart does not start empty after a restart.</summary>
     public void LoadHistory(string path)
     {

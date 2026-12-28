@@ -1,7 +1,7 @@
 /* English and Croatian strings. t("key", arg0, arg1...) fills {0} {1}. Both languages must have the same keys (checked by the tests). */
 window.I18N = {
   en: {
-    "nav.devices": "Adapters", "nav.finder": "Find a socket", "nav.map": "Floor plan", "nav.history": "History", "nav.settings": "Settings", "nav.about": "About",
+    "nav.devices": "Adapters", "nav.finder": "Find a socket", "nav.map": "Floor plan", "nav.history": "History", "nav.control": "Control", "nav.settings": "Settings", "nav.about": "About",
     "btn.scan": "Scan", "btn.scanning": "Scanning", "btn.pause": "Pause", "btn.resume": "Auto-scan", "btn.pause.t": "Stop scanning by itself", "btn.resume.t": "Scan by itself every {0} s",
     "btn.search": "Commands", "btn.copy": "Copy", "btn.save": "Save", "btn.delete": "Delete", "btn.cancel": "Cancel", "btn.activity": "Activity", "btn.mini": "Mini window", "btn.full": "Full window",
     "btn.checkUpdates": "Check for updates", "btn.openFolder": "Open data folder",
@@ -21,6 +21,7 @@ window.I18N = {
     "tools.copy": "Copy as text", "tools.csv": "Export CSV", "tools.json": "Export JSON",
     "fact.half": "These are the rates the adapters agree on over the wiring. A real download usually gets about half.",
     "fact.cable": "The network cable to this computer runs at {0} Mbps. That is the most this computer can get, however fast the powerline link is.",
+    "fact.factory": "This network still has the factory password, which is the same for all adapters in the world.", "fact.factoryBtn": "Set your own",
     "router.t": "How the whole path to the router behaves", "router.d": "Sends 20 pings to your router. Nothing leaves your home network.",
     "router.run": "Check the router", "router.busy": "Checking",
     "router.ok": "{0} answers in {1} on average, {2} at worst. None of {3} pings lost.", "router.lossy": "{0} answers in {1} on average, {2} at worst. {4} of {3} pings lost: expect stutter in calls and games.",
@@ -28,7 +29,7 @@ window.I18N = {
     "router.wifi": "Windows used {0} for this, not the cable, so it says nothing about the powerline link. Turn Wi-Fi off and check again.", "router.sub1": "under 1 ms",
 
     "dev.mac": "MAC address", "dev.firmware": "Firmware", "dev.nid": "Network ID", "dev.tei": "Station number (TEI)", "dev.role": "Role", "dev.via": "Found through", "dev.seen": "Last seen", "dev.never": "never", "dev.old": "Speeds are from an earlier scan",
-    "dev.rename": "Rename", "dev.copyMac": "Copy MAC", "dev.history": "History", "dev.find": "Find it a better socket", "dev.name": "Name", "dev.details": "Details of {0}",
+    "dev.rename": "Rename", "dev.copyMac": "Copy MAC", "dev.history": "History", "dev.find": "Find it a better socket", "dev.control": "Restart, lights, password", "dev.name": "Name", "dev.details": "Details of {0}",
 
     "empty.t": "No powerline adapter answered", "empty.s": "Go through these in order. They solve almost every case.",
     "empty.c1": "<b>Npcap is installed.</b> Windows cannot send raw network frames without it.", "empty.c2": "<b>A network cable</b> runs from this computer to an adapter, and its Ethernet light is on. Wi-Fi does not count.",
@@ -56,6 +57,19 @@ window.I18N = {
     "hist.band": "lowest to highest", "hist.keep": "Readings are lost when you close the app.", "hist.keepBtn": "Keep them",
     "note.t": "Notes", "note.s": "Write down what you switch on. If the line drops at the same moment, you found the culprit.", "note.ph": "Washing machine on", "note.add": "Add note", "note.empty": "No notes in this range.",
 
+    "ctl.open.t": "Your network still has the factory password", "ctl.open.s": "Every adapter in the world leaves the factory with it. Anyone on the same mains wiring, such as the flat next door, can plug in an adapter and join. Set your own password below.",
+    "ctl.own.t": "Your network has its own password", "ctl.own.s": "Only adapters that know it can join and read the traffic.",
+    "ctl.none": "Connect this computer to an adapter with a cable and scan. Then you can restart adapters, switch their lights and set a password here.", "ctl.unsupported": "These adapters do not have a Broadcom chip. Restart, lights and password work only on those so far.",
+    "ctl.adapters": "Adapters", "ctl.fw": "Firmware {0}", "ctl.built": "built {0}", "ctl.up": "Running for {0}", "for.s": "{0} s", "for.m": "{0} min", "for.h": "{0} h", "for.d": "{0} days",
+    "ctl.restart": "Restart", "ctl.restartQ": "Restart it now?", "ctl.ledsOff": "Lights off", "ctl.ledsOn": "Lights on", "ctl.restartsQ": "It will restart. Go on?", "ctl.allOff": "All lights off", "ctl.allOn": "All lights on", "ctl.allRestart": "Restart all", "ctl.allQ": "All will restart. Go on?",
+    "ctl.ledsNote": "Restarting and switching lights cut the connection for about 10 seconds.", "ctl.fwNote": "This app shows the firmware but does not install it: a failed update can ruin an adapter for good. Use TP-Link's own tool for that.", "ctl.fwBtn": "TP-Link downloads for the TL-PA7017",
+    "busy.restart": "Restarting. The connection drops for a moment and comes back by itself.", "busy.leds": "Switching the lights. The adapter restarts to apply it.", "busy.password": "Changing the password and waiting for the adapters to find each other. Do not unplug anything.", "busy.pair": "Writing the network key to the new adapter.",
+    "pw.t": "Network password", "pw.s": "Goes onto every adapter in the list at once. One that is unplugged now is left out and has to be added afterwards.", "pw.label": "New password", "pw.rule": "12 to 64 characters: English letters, digits and signs.", "pw.suggest": "Suggest one",
+    "pw.set": "Change on {0} adapters", "pw.sure": "Change it on all {0} now?", "pw.quiet": "Waiting for {0}. Every adapter in the list must answer first.", "pw.done": "Changed. Write it down, because the app does not keep it:", "pw.hide": "I have it", "pw.write": "Write it down first. You need it to add adapters with tpPLC.",
+    "pair.t": "Add an adapter", "pair.s": "Pairs an adapter with this network over the network cable. No button to press and no password to type.", "pair.start": "Start",
+    "pair.1": "Plug the new adapter into a wall socket. Move the network cable from this computer's adapter to the new one.", "pair.looking": "Looking for the new adapter", "pair.2": "Give it the key of your network.", "pair.found": "Found {0} ({1}).", "pair.write": "Add it",
+    "pair.3": "Move the cable back to the old adapter.", "pair.wait": "Waiting for the two to find each other. This can take a minute.", "pair.done": "{0} is now in your network.", "pair.finish": "Finish",
+
     "set.t": "Settings", "set.look": "Look", "set.theme": "Theme", "set.theme.system": "Like Windows", "set.theme.light": "Light", "set.theme.dark": "Dark", "set.accent": "Button colour",
     "accent.graphite": "Graphite", "accent.blue": "Blue", "accent.green": "Green", "accent.orange": "Copper", "accent.violet": "Violet", "accent.pink": "Raspberry",
     "set.text": "Text size", "set.language": "Language", "set.language.auto": "Like Windows", "set.unit": "Show speeds in", "set.unit.d": "Adapters and internet plans use megabits. Downloads show megabytes, eight times fewer.",
@@ -70,7 +84,7 @@ window.I18N = {
 
     "sc.scan": "Scan", "sc.pages": "Switch page", "sc.palette": "Find a command", "sc.log": "Activity", "sc.mini": "Mini window", "sc.help": "Keyboard shortcuts",
     "about.tag": "An unofficial replacement for TP-Link's tpPLC.", "about.version": "Version {0}", "about.unofficial": "Not made, endorsed or supported by TP-Link.",
-    "about.readonly": "It only asks adapters for information. It never changes their settings, passwords or firmware.", "about.privacy": "No telemetry. It goes online only when you press Check for updates.",
+    "about.readonly": "It changes something on an adapter only when you press a button on the Control page, and it never installs firmware.", "about.privacy": "No telemetry. It goes online only when you press Check for updates.",
     "about.github": "Source code", "about.issues": "Report a problem", "about.licenses": "Built with", "about.npcap": "not included, installed separately",
 
     "toast.copied": "Copied", "toast.saved": "Saved", "toast.upToDate": "You have the latest version", "toast.update": "Version {0} is available", "toast.get": "Open the download page", "toast.updateFail": "Could not check for updates", "toast.sniffOn": "Capturing traffic", "toast.sniffOff": "Capture stopped",
@@ -79,7 +93,7 @@ window.I18N = {
     "cmd.ph": "Type what you want to do", "cmd.none": "No such command", "cmd.theme": "Switch between light and dark", "cmd.unit": "Switch between Mbps and MB/s"
   },
   hr: {
-    "nav.devices": "Adapteri", "nav.finder": "Nađi utičnicu", "nav.map": "Tlocrt", "nav.history": "Povijest", "nav.settings": "Postavke", "nav.about": "O programu",
+    "nav.devices": "Adapteri", "nav.finder": "Nađi utičnicu", "nav.map": "Tlocrt", "nav.history": "Povijest", "nav.control": "Upravljanje", "nav.settings": "Postavke", "nav.about": "O programu",
     "btn.scan": "Skeniraj", "btn.scanning": "Skeniram", "btn.pause": "Pauza", "btn.resume": "Automatski", "btn.pause.t": "Prestani skenirati automatski", "btn.resume.t": "Skeniraj automatski svakih {0} s",
     "btn.search": "Naredbe", "btn.copy": "Kopiraj", "btn.save": "Spremi", "btn.delete": "Obriši", "btn.cancel": "Odustani", "btn.activity": "Događaji", "btn.mini": "Mali prozor", "btn.full": "Veliki prozor",
     "btn.checkUpdates": "Provjeri ažuriranja", "btn.openFolder": "Otvori mapu s podacima",
@@ -99,6 +113,7 @@ window.I18N = {
     "tools.copy": "Kopiraj kao tekst", "tools.csv": "Izvezi CSV", "tools.json": "Izvezi JSON",
     "fact.half": "Ovo su brzine koje adapteri dogovore preko vodova. Stvarno preuzimanje obično dobije otprilike pola.",
     "fact.cable": "Mrežni kabel do ovog računala radi na {0} Mbps. Više od toga ovo računalo ne može dobiti, koliko god powerline veza bila brza.",
+    "fact.factory": "Ova mreža još ima tvorničku lozinku, istu za sve adaptere na svijetu.", "fact.factoryBtn": "Postavi svoju",
     "router.t": "Kako radi cijeli put do routera", "router.d": "Šalje 20 pingova tvom routeru. Ništa ne izlazi iz kućne mreže.",
     "router.run": "Provjeri router", "router.busy": "Provjeravam",
     "router.ok": "{0} odgovara prosječno za {1}, najgore {2}. Izgubljenih pingova nema, od {3} poslanih.", "router.lossy": "{0} odgovara prosječno za {1}, najgore {2}. Izgubljeno je {4} od {3} pingova: očekuj trzanje u pozivima i igrama.",
@@ -106,7 +121,7 @@ window.I18N = {
     "router.wifi": "Windowsi su za ovo koristili {0}, a ne kabel, pa rezultat ne govori ništa o powerline vezi. Isključi Wi-Fi i provjeri ponovno.", "router.sub1": "manje od 1 ms",
 
     "dev.mac": "MAC adresa", "dev.firmware": "Firmware", "dev.nid": "ID mreže", "dev.tei": "Broj stanice (TEI)", "dev.role": "Uloga", "dev.via": "Nađen preko", "dev.seen": "Zadnji put viđen", "dev.never": "nikad", "dev.old": "Brzine su iz ranijeg skeniranja",
-    "dev.rename": "Preimenuj", "dev.copyMac": "Kopiraj MAC", "dev.history": "Povijest", "dev.find": "Nađi mu bolju utičnicu", "dev.name": "Ime", "dev.details": "Detalji: {0}",
+    "dev.rename": "Preimenuj", "dev.copyMac": "Kopiraj MAC", "dev.history": "Povijest", "dev.find": "Nađi mu bolju utičnicu", "dev.control": "Restart, lampice, lozinka", "dev.name": "Ime", "dev.details": "Detalji: {0}",
 
     "empty.t": "Nijedan powerline adapter nije odgovorio", "empty.s": "Prođi ovo redom. Rješava gotovo svaki slučaj.",
     "empty.c1": "<b>Npcap je instaliran.</b> Bez njega Windows ne može slati sirove mrežne okvire.", "empty.c2": "<b>Mrežni kabel</b> ide od ovog računala do adaptera i na njemu svijetli lampica za Ethernet. Wi-Fi se ne računa.",
@@ -134,6 +149,19 @@ window.I18N = {
     "hist.band": "od najnižeg do najvišeg", "hist.keep": "Očitanja nestaju kad zatvoriš program.", "hist.keepBtn": "Pamti ih",
     "note.t": "Bilješke", "note.s": "Zapiši što uključuješ. Ako krivulja padne u istom trenu, našao si krivca.", "note.ph": "Upaljena perilica", "note.add": "Dodaj bilješku", "note.empty": "Nema bilješki u ovom rasponu.",
 
+    "ctl.open.t": "Tvoja mreža još ima tvorničku lozinku", "ctl.open.s": "S njom svaki adapter na svijetu izlazi iz tvornice. Svatko na istim strujnim vodovima, npr. u susjednom stanu, može utaknuti adapter i ući u nju. Ispod postavi svoju lozinku.",
+    "ctl.own.t": "Tvoja mreža ima vlastitu lozinku", "ctl.own.s": "Samo adapteri koji je znaju mogu ući i čitati promet.",
+    "ctl.none": "Spoji ovo računalo kabelom na adapter i skeniraj. Tada ovdje možeš restartati adaptere, paliti i gasiti lampice i postaviti lozinku.", "ctl.unsupported": "Ovi adapteri nemaju Broadcomov čip. Restart, lampice i lozinka zasad rade samo na takvima.",
+    "ctl.adapters": "Adapteri", "ctl.fw": "Firmware {0}", "ctl.built": "od {0}", "ctl.up": "Radi već {0}", "for.s": "{0} s", "for.m": "{0} min", "for.h": "{0} h", "for.d": "{0} dana",
+    "ctl.restart": "Restartaj", "ctl.restartQ": "Restartati ga sada?", "ctl.ledsOff": "Ugasi lampice", "ctl.ledsOn": "Upali lampice", "ctl.restartsQ": "Restartat će se. Nastavi?", "ctl.allOff": "Ugasi sve lampice", "ctl.allOn": "Upali sve lampice", "ctl.allRestart": "Restartaj sve", "ctl.allQ": "Svi će se restartati. Nastavi?",
+    "ctl.ledsNote": "Restart i promjena lampica prekidaju vezu na desetak sekundi.", "ctl.fwNote": "Program prikazuje firmware, ali ga ne instalira: neuspjelo ažuriranje može trajno uništiti adapter. Za to koristi TP-Linkov alat.", "ctl.fwBtn": "TP-Linkova preuzimanja za TL-PA7017",
+    "busy.restart": "Restartam. Veza nakratko nestane i vrati se sama.", "busy.leds": "Mijenjam lampice. Adapter se zbog toga restarta.", "busy.password": "Mijenjam lozinku i čekam da se adapteri nađu. Ništa ne izvlači.", "busy.pair": "Upisujem ključ mreže u novi adapter.",
+    "pw.t": "Lozinka mreže", "pw.s": "Upisuje se odjednom na sve adaptere s popisa. Onaj koji je sada izvučen ostaje vani i treba ga naknadno dodati.", "pw.label": "Nova lozinka", "pw.rule": "Od 12 do 64 znaka: slova bez kvačica, brojke i znakovi.", "pw.suggest": "Predloži",
+    "pw.set": "Promijeni na adapterima ({0})", "pw.sure": "Promijeniti na svima ({0}) sada?", "pw.quiet": "Čekam: {0}. Prvo moraju odgovarati svi adapteri s popisa.", "pw.done": "Promijenjeno. Zapiši je, jer je program ne pamti:", "pw.hide": "Zapisano je", "pw.write": "Prvo je zapiši. Trebat će ti ako adaptere dodaješ kroz tpPLC.",
+    "pair.t": "Dodaj adapter", "pair.s": "Uparuje adapter s ovom mrežom preko mrežnog kabela. Bez pritiskanja tipke i bez upisivanja lozinke.", "pair.start": "Počni",
+    "pair.1": "Utakni novi adapter u zid. Mrežni kabel premjesti s adaptera uz ovo računalo na novi.", "pair.looking": "Tražim novi adapter", "pair.2": "Daj mu ključ svoje mreže.", "pair.found": "Nađen je {0} ({1}).", "pair.write": "Dodaj ga",
+    "pair.3": "Vrati kabel na stari adapter.", "pair.wait": "Čekam da se adapteri nađu. Može potrajati minutu.", "pair.done": "{0} je sada u tvojoj mreži.", "pair.finish": "Gotovo",
+
     "set.t": "Postavke", "set.look": "Izgled", "set.theme": "Tema", "set.theme.system": "Kao Windows", "set.theme.light": "Svijetla", "set.theme.dark": "Tamna", "set.accent": "Boja gumba",
     "accent.graphite": "Grafitna", "accent.blue": "Plava", "accent.green": "Zelena", "accent.orange": "Bakrena", "accent.violet": "Ljubičasta", "accent.pink": "Malina",
     "set.text": "Veličina teksta", "set.language": "Jezik", "set.language.auto": "Kao Windows", "set.unit": "Prikaži brzine u", "set.unit.d": "Adapteri i internetski paketi koriste megabite. Preuzimanja pokazuju megabajte, osam puta manji broj.",
@@ -148,7 +176,7 @@ window.I18N = {
 
     "sc.scan": "Skeniraj", "sc.pages": "Promijeni stranicu", "sc.palette": "Nađi naredbu", "sc.log": "Događaji", "sc.mini": "Mali prozor", "sc.help": "Prečaci na tipkovnici",
     "about.tag": "Neslužbena zamjena za TP-Linkov tpPLC.", "about.version": "Verzija {0}", "about.unofficial": "TP-Link ga nije napravio, ne odobrava ga i ne podržava.",
-    "about.readonly": "Adapterima samo postavlja upite. Nikad im ne mijenja postavke, lozinke ni firmware.", "about.privacy": "Bez telemetrije. Na internet ide samo kad klikneš Provjeri ažuriranja.",
+    "about.readonly": "Na adapterima nešto mijenja samo kad klikneš gumb na stranici Upravljanje, a firmware nikad ne instalira.", "about.privacy": "Bez telemetrije. Na internet ide samo kad klikneš Provjeri ažuriranja.",
     "about.github": "Izvorni kod", "about.issues": "Prijavi problem", "about.licenses": "Napravljeno uz", "about.npcap": "nije uključen, instalira se zasebno",
 
     "toast.copied": "Kopirano", "toast.saved": "Spremljeno", "toast.upToDate": "Imaš najnoviju verziju", "toast.update": "Dostupna je verzija {0}", "toast.get": "Otvori stranicu za preuzimanje", "toast.updateFail": "Provjera ažuriranja nije uspjela", "toast.sniffOn": "Snimam promet", "toast.sniffOff": "Snimanje je zaustavljeno",

@@ -145,8 +145,9 @@ public sealed class Sniffer : IDisposable
             try { d.Filter = "not ip and not ip6 and not arp and not stp"; } catch { }
             d.OnPacketArrival += (_, e) =>
             {
-                var data = e.GetPacket().Data;
+                var data = e.GetPacket().Data.ToArray();
                 if (data.Length < 14) return;
+                data = BcmControl.Redact(data);
                 lock (sync)
                     writer.WriteLine($"{DateTime.Now:HH:mm:ss.fff} [{name}] {MacUtil.Format(data[6..12])} -> {MacUtil.Format(data[0..6])} len={data.Length} : {Convert.ToHexString(data)}");
             };

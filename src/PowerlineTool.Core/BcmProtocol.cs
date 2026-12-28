@@ -4,7 +4,7 @@ namespace PowerlineTool.Core;
 
 /// <summary>
 /// Broadcom BCM60xxx powerline adapters (EtherType 0x8912), e.g. TP-Link TL-PA7017.
-/// Reverse-engineered from captured traffic, read-only requests only. See docs/PROTOCOL.md.
+/// Reverse-engineered from captured traffic. This part only asks questions; <see cref="BcmControl"/> has the messages that change something.
 /// </summary>
 public static class BcmProtocol
 {
@@ -80,7 +80,7 @@ public static class BcmProtocol
         {
             if (!TryParseHello(r, out var index, out var fw)) continue;
             // Index 1 is the adapter plugged into this PC in every capture so far (heuristic, see docs).
-            list.Add(new PlcDevice { Mac = MacUtil.Format(r[6..12]), Firmware = fw, Tei = index, IsLocal = index == 1, Nic = s.Name });
+            list.Add(new PlcDevice { Mac = MacUtil.Format(r[6..12]), Firmware = fw, Tei = index, IsLocal = index == 1, Nic = s.Name, Controllable = true });
         }
 
         foreach (var d in list)

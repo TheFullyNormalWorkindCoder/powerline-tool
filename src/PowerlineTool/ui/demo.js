@@ -1,6 +1,6 @@
 /*
  * Stands in for the C# host when the page is opened in an ordinary browser, so the interface can be built without Windows or adapters.
- * Address options: ?page= ?theme= ?lang= ?accent=, ?empty (nothing answers), ?down (a partner that does not answer), ?alone, ?two (one pair only), ?warn.
+ * Address options: ?page= ?theme= ?lang= ?accent=, ?empty (nothing answers), ?down (a partner that does not answer), ?alone, ?two (one pair only), ?warn, ?factory (factory password).
  */
 window.Demo = function (params, deliver) {
   "use strict";
@@ -14,10 +14,11 @@ window.Demo = function (params, deliver) {
     logHistory: false, reduceMotion: false, alwaysOnTop: false, ui: "web", notifyDevices: true, notifyLinks: true, quietHours: false, quietFrom: "22:00", quietTo: "07:00",
     confirmScans: 2, keepMissing: 3, unit: "mbps", textSize: 100, hideMacs: false, trayNumber: false,
   };
-  let tick = 0, timer = null;
+  let tick = 0, timer = null, factory = params.has("factory");
+  const details = Object.fromEntries([A, B, C].map(m => [m, { version: "3.2.4", chip: "BCM60355", built: "16 Jul 2018", startedAt: Date.now() - 31 * 36e5, ledsOn: true }]));
 
   const link = (peer, tx, rx) => ({ peer, peerName: names[peer], tx, rx });
-  const dev = (mac, local, links) => ({ mac, name: names[mac], local, role: local ? "CCo" : "", firmware: "tpver_demo_1.0", nid: "00112233445566", tei: local ? 1 : mac === B ? 2 : 3, nic: "Ethernet", stale: false, missed: 0, linksStale: false, lastSeen: Date.now(), links });
+  const dev = (mac, local, links) => ({ mac, name: names[mac], local, role: local ? "CCo" : "", firmware: "tpver_demo_1.0", nid: "00112233445566", control: true, factoryKey: factory, tei: local ? 1 : mac === B ? 2 : 3, nic: "Ethernet", stale: false, missed: 0, linksStale: false, lastSeen: Date.now(), links });
   function devices(k) {
     if (params.has("empty")) return [];
     const ab = wob(223, k, 0), ba = wob(145, k, 1), ac = wob(48, k, 2), ca = wob(61, k, 3);
@@ -29,7 +30,7 @@ window.Demo = function (params, deliver) {
 
   const st = {
     app: { version: "1.3.0", demo: true, mini: false }, scanning: false, lastScan: Date.now(), nextScanAt: null, sniffing: false, nics: ["Ethernet"], nicSpeeds: { Ethernet: 100 }, skipped: ["Wi-Fi: not wired Ethernet"],
-    warnings: params.has("empty") ? ["no_reply"] : params.has("warn") ? ["tpplc_running"] : [], devices: devices(0), history: {},
+    warnings: params.has("empty") ? ["no_reply"] : params.has("warn") ? ["tpplc_running"] : [], devices: devices(0), history: {}, control: { busy: null, pairing: null, details },
     events: [{ ts: ago(14), kind: "DeviceAppeared", mac: C, peer: "", mbps: 0 }, { ts: ago(1.5), kind: "LinkLow", mac: A, peer: C, mbps: 46 }],
     spots: [
       { id: id(), name: T("By the bed, extension lead", "Uz krevet, produžni"), mac: C, peer: A, ts: ago(52), tx: 38, rx: 41, lowest: 22, samples: 8, lost: 1 },
@@ -77,7 +78,22 @@ window.Demo = function (params, deliver) {
   }
   const keep = () => { try { localStorage.setItem("plt-demo", JSON.stringify(st.settings)); } catch { /* private mode */ } };
 
+  /** Something that keeps the adapters busy for a while, like the real thing. */
+  function work(what, ms, done) {
+    if (st.control.busy) return;
+    clearTimeout(timer); st.control.busy = what;
+    setTimeout(() => { st.control.busy = null; done(); scan(); }, ms);
+  }
+  const reboot = macs => macs.forEach(m => { details[m].startedAt = Date.now(); });
+
   const commands = {
+    adapterInfo() { },
+    restart(p) { work("restart", 2500, () => { reboot(p.macs); deliver({ type: "toast", kind: "good", title: T("Restarted: ", "Restartano: ") + p.macs.map(m => names[m]).join(", ") }); }); },
+    leds(p) { work("leds", 2500, () => { reboot(p.macs); p.macs.forEach(m => { details[m].ledsOn = p.on; }); }); },
+    setPassword() { work("password", 2500, () => { factory = false; deliver({ type: "password", ok: true }); }); },
+    pairStart() { st.control.pairing = { step: "swap", mac: "" }; setTimeout(() => { if (st.control.pairing) { st.control.pairing = { step: "found", mac: "AA:BB:CC:00:00:04" }; emit(); } }, 3000); },
+    pairWrite() { work("pair", 900, () => { st.control.pairing.step = "back"; setTimeout(() => { if (st.control.pairing) { st.control.pairing.step = "done"; emit(); } }, 3000); }); },
+    pairCancel() { st.control.pairing = null; },
     ready() { schedule(); emit(); },
     scan,
     settings(p) { Object.assign(st.settings, p.settings); keep(); schedule(); },

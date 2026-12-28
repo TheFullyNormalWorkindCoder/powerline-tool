@@ -27,6 +27,8 @@ public class PlcDevice
     public string Nid = "";
     public int Tei;
     public string Nic = "";
+    /// <summary>Restart, lights and password work on this one (Broadcom only so far).</summary>
+    public bool Controllable;
     public List<PlcLink> Links = new();
 
     /// <summary>When a scan last saw this adapter answer.</summary>

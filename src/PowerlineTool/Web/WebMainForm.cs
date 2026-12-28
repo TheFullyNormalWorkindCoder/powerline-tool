@@ -29,6 +29,10 @@ class WebMainForm : Form
     int demoTick;
     bool exiting, npcapMissing, trayHintShown, mini, checkingRouter;
     Rectangle boundsBeforeMini;
+    string busy;                                                   // what is being done to the adapters right now
+    Pairing pairing;
+    readonly Dictionary<string, AdapterDetails> details = new();   // by MAC address
+    readonly DemoAdapters demoAdapters = new();
 
     static readonly Size FullMinimum = new(820, 560), MiniSize = new(340, 260), MiniMinimum = new(280, 160);
 
@@ -165,7 +169,7 @@ class WebMainForm : Form
         if (core != null && !IsDisposed) core.PostWebMessageAsJson(json);
     }
 
-    UiFlags Flags() => new(Updater.CurrentVersion, demo, nextScanAt, sniff != null, npcapMissing, Startup.IsEnabled(), mini);
+    UiFlags Flags() => new(Updater.CurrentVersion, demo, nextScanAt, sniff != null, npcapMissing, Startup.IsEnabled(), mini, busy, pairing, details);
     void PushState()
     {
         Post(UiState.Build(coord, Flags()));
@@ -223,6 +227,13 @@ class WebMainForm : Form
                 }
                 case "removeRoom": coord.Notebook.RemoveRoom(root.GetProperty("id").GetString()); SaveNotebook(); break;
                 case "clearPlan": coord.Notebook.ClearPlan(); SaveNotebook(); break;
+                case "adapterInfo": _ = ReadDetailsAsync(); break;
+                case "restart": _ = RestartAsync(Macs(root)); break;
+                case "leds": _ = SetLedsAsync(Macs(root), root.GetProperty("on").GetBoolean()); break;
+                case "setPassword": _ = SetPasswordAsync(root.GetProperty("password").GetString()); break;
+                case "pairStart": _ = PairStartAsync(); break;
+                case "pairWrite": _ = PairWriteAsync(); break;
+                case "pairCancel": pairing = null; PushState(); break;
                 case "sniff": ToggleSniff(root.GetProperty("on").GetBoolean()); break;
                 case "saveText": SaveText(root.GetProperty("filename").GetString(), root.GetProperty("filter").GetString(), root.GetProperty("content").GetString()); break;
                 case "testNotification": TestNotification(); break;
@@ -239,7 +250,7 @@ class WebMainForm : Form
     // ---------------------------------------------------------------- scanning
     async Task ScanNowAsync()
     {
-        if (coord.Scanning) return;
+        if (coord.Scanning || busy != null) return;
         timer.Stop(); nextScanAt = null;
         var task = coord.ScanAsync();
         PushState();                                     // shows "scanning" right away
@@ -248,6 +259,7 @@ class WebMainForm : Form
             var outcome = await task;
             if (outcome == null) return;
             npcapMissing = false;
+            pairing?.Seen(outcome.Result.Devices);
             Announce(outcome.Changes);
         }
         catch (Exception ex) when (ex is DllNotFoundException || ex.InnerException is DllNotFoundException || ex is TypeInitializationException)
@@ -396,6 +408,107 @@ class WebMainForm : Form
         }
         TopMost = on || settings.AlwaysOnTop;
         PushState();
+    }
+
+    // ---------------------------------------------------------------- changing something on the adapters
+    PlcDevice LocalAdapter => coord.Last.Devices.FirstOrDefault(d => d.IsLocal && d.Controllable);
+    IBcmPort Port(string nic) => demo ? demoAdapters : new NicPort(nic, Log);
+
+    /// <summary>Only addresses the last scan really found, whatever the page sends.</summary>
+    List<string> Macs(JsonElement root)
+    {
+        var asked = root.GetProperty("macs").EnumerateArray().Select(m => m.GetString()).ToHashSet();
+        return coord.Last.Devices.Where(d => d.Controllable && asked.Contains(d.Mac)).Select(d => d.Mac).ToList();
+    }
+
+    /// <summary>Runs one job on the adapters, without a scan in between, and scans again afterwards.</summary>
+    async Task WithAdaptersAsync(string what, Func<AdapterControl, string, Task> job)
+    {
+        if (busy != null) return;
+        if (LocalAdapter is not { } local)
+        {
+            Toast("bad", L.T("No adapter to talk to", "Nema adaptera s kojim bih razgovarao"), L.T("Connect this computer to one with a cable and scan.", "Spoji ovo računalo na jedan kabelom i skeniraj."));
+            return;
+        }
+        busy = what; timer.Stop(); nextScanAt = null; PushState();
+        try { await job(new AdapterControl(Port(local.Nic)), local.Mac); }
+        catch (Exception ex) { Log("Adapter control: " + ex.Message); Toast("bad", L.T("That did not work", "Nije uspjelo"), ex.Message); }
+        finally { busy = null; PushState(); }
+        await ScanNowAsync();
+        await ReadDetailsAsync();
+    }
+
+    string Names(IEnumerable<string> macs) => string.Join(", ", macs.Select(settings.NameOf));
+
+    void Report(ControlResult r, string done)
+    {
+        if (r.Failed.Count > 0) Toast("bad", L.F("Refused or did not answer: {0}", "Odbio ili nije odgovorio: {0}", Names(r.Failed)));
+        if (r.Missing.Count > 0) Toast("warn", L.F("Not back yet: {0}", "Još se nije vratio: {0}", Names(r.Missing)), L.T("Give it a minute. If it stays away, unplug it for ten seconds.", "Pričekaj minutu. Ako se ne vrati, izvuci ga na deset sekundi."));
+        if (r.Ok) Toast("good", done);
+    }
+
+    async Task ReadDetailsAsync()
+    {
+        if (LocalAdapter is not { } local || busy != null) return;
+        var macs = coord.Last.Devices.Where(d => d.Controllable).Select(d => d.Mac).ToList();
+        var control = new AdapterControl(Port(local.Nic));
+        try
+        {
+            var infos = await coord.ExclusiveAsync(() => macs.Select(m => (Mac: m, Info: control.Info(m))).ToList());
+            foreach (var (mac, i) in infos)
+                if (i != null) details[mac] = new AdapterDetails(i.Version, i.Chip, i.Built, UiState.Ms(DateTime.Now.AddSeconds(-i.UptimeSec)), i.LedsOn);
+        }
+        catch (Exception ex) { Log("Adapter details: " + ex.Message); }
+        PushState();
+    }
+
+    Task RestartAsync(List<string> macs) => macs.Count == 0 ? Task.CompletedTask : WithAdaptersAsync("restart", async (c, local) =>
+        Report(await coord.ExclusiveAsync(() => c.Restart(macs, local)), L.F("Restarted: {0}", "Restartano: {0}", Names(macs))));
+
+    Task SetLedsAsync(List<string> macs, bool on) => macs.Count == 0 ? Task.CompletedTask : WithAdaptersAsync("leds", async (c, local) =>
+        Report(await coord.ExclusiveAsync(() => c.SetLeds(macs, local, on)), on ? L.F("Lights on: {0}", "Lampice upaljene: {0}", Names(macs)) : L.F("Lights off: {0}", "Lampice ugašene: {0}", Names(macs))));
+
+    /// <summary>The password itself is neither stored nor logged.</summary>
+    Task SetPasswordAsync(string password)
+    {
+        if (!BcmControl.IsValidPassword(password)) { Post(new { type = "password", ok = false }); return Task.CompletedTask; }
+        return WithAdaptersAsync("password", async (c, local) =>
+        {
+            var macs = coord.Devices.Where(d => d.Controllable).Select(d => d.Mac).ToList();   // also remembered ones: a silent adapter stops this before anything changes
+            var r = await coord.ExclusiveAsync(() => c.SetKey(macs, local, BcmControl.KeyFrom(password)));
+            if (r.Done.Count + r.Missing.Count == 0)
+                Toast("bad", L.T("Password not changed", "Lozinka nije promijenjena"), L.F("No answer from: {0}. All adapters must answer first.", "Nema odgovora: {0}. Prvo moraju odgovarati svi adapteri.", Names(r.Failed)));
+            else
+            {
+                Report(r, L.T("The new password is on all adapters", "Nova lozinka je na svim adapterima"));
+                if (r.Failed.Count > 0) Toast("warn", L.T("Add the left out adapter again", "Ponovno dodaj izostavljeni adapter"), L.T("Use Add an adapter on the Control page.", "Koristi Dodaj adapter na stranici Upravljanje."));
+            }
+            Post(new { type = "password", ok = r.Done.Count + r.Missing.Count > 0 });   // in use on at least one adapter: show it
+        });
+    }
+
+    async Task PairStartAsync()
+    {
+        if (busy != null || LocalAdapter is not { } local) return;
+        var control = new AdapterControl(Port(local.Nic));
+        var key = await coord.ExclusiveAsync(() => control.ReadKey(local.Mac));
+        if (key == null) Toast("bad", L.T("This computer's adapter did not answer", "Adapter uz ovo računalo nije odgovorio"));
+        else pairing = new Pairing(local.Mac, key, DateTime.Now);
+        PushState();
+    }
+
+    async Task PairWriteAsync()
+    {
+        if (busy != null || pairing is not { Step: PairStep.Found } p || LocalAdapter is not { } local || local.Mac != p.Mac) return;
+        busy = "pair"; PushState();
+        try
+        {
+            var control = new AdapterControl(Port(local.Nic));
+            if (!await coord.ExclusiveAsync(() => p.Write(control))) Toast("bad", L.T("The new adapter did not accept it", "Novi adapter to nije prihvatio"), L.T("Try once more.", "Pokušaj još jednom."));
+        }
+        catch (Exception ex) { Log("Pairing: " + ex.Message); Toast("bad", L.T("That did not work", "Nije uspjelo"), ex.Message); }
+        finally { busy = null; PushState(); }
+        await ScanNowAsync();
     }
 
     async Task CheckRouterAsync()

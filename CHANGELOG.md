@@ -2,6 +2,21 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer](https://semver.org/).
 
+## [1.4.0] - Unreleased
+
+The first version that can change something on an adapter. Broadcom adapters only.
+
+### Added
+- **Control** page with firmware version, build date, chip and uptime of every adapter.
+- **Restart** one adapter or all of them.
+- **Lights** on or off.
+- **Network password:** warns when the network still has the factory password, and sets a new one on all adapters. Nothing is written unless all of them answer first.
+- **Add an adapter** over the network cable.
+
+### Changed
+- The app is no longer read-only. Everything that writes needs a second click.
+- *Capture traffic* blanks network keys and device passwords before writing the file.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

@@ -35,9 +35,9 @@ English · [Hrvatski](README.hr.md)
 </tr>
 </table>
 
-## New in 1.3
+## New in 1.4
 
-A new interface built around a wiring diagram, **Find a socket**, a **floor plan**, notes on a 24-hour history, a **router check**, a mini window and more settings. [Full list](docs/releases/v1.3.0.md) · [changelog](CHANGELOG.md)
+A **Control** page: restart adapters, switch their lights, set your own network password, pair a new adapter over the cable, and see firmware, chip and uptime. The app now also tells you when the network still has the factory password. [Changelog](CHANGELOG.md)
 
 ## Why
 
@@ -47,7 +47,7 @@ tpPLC regularly fails to see adapters that are plugged in and working, gets stuc
 - **Retries and remembers.** A lost reply does not make the adapter vanish: it stays on screen as "not seen" for a few scans, and an empty scan is repeated once before it is believed.
 - **Talks to adapters directly** (raw Ethernet frames through Npcap). There is no background helper process that can get out of sync with the window.
 - **Says what is wrong.** "Only the local adapter answers", "partner not answering", "tpPLC is running at the same time", "Npcap missing": an empty screen always comes with a reason.
-- **Read-only.** It only asks adapters for information. It never changes passwords, settings or firmware.
+- **Asks before it changes anything.** Scanning only reads. Restart, lights, password and pairing happen when you press their button and confirm. It never installs firmware.
 - **No telemetry, no accounts.** It goes online only for "Check for updates", and only when you click it. "Check the router" pings your own router, also only on a click.
 
 ## Features
@@ -65,6 +65,13 @@ tpPLC regularly fails to see adapters that are plugged in and working, gets stuc
 - **Router check**: 20 pings show the delay and loss of the whole path, and warn you if Windows used Wi-Fi instead of the cable
 - **Floor plan** with your own rooms; drag adapters with the mouse or the arrow keys
 - **Mini window** that stays on top while you walk around with a laptop
+
+**Control the adapters** (Broadcom only)
+- **Restart** one or all, and see how long each has been running
+- **Lights** on or off. The adapter restarts to apply it, as with tpPLC
+- **Network password**: warns about the factory password, suggests a strong one, writes it to the far adapters first and the near one last, and waits until all are back. The app does not store it. The same password works in tpPLC
+- **Add an adapter** over the network cable, with no Pair button and no password to type
+- **Firmware** version, build date and chip. Installing firmware is left to TP-Link's tool, because a failed update can ruin an adapter
 
 **Keep an eye on it**
 - **Auto-scan**; pause and resume with one click
@@ -108,10 +115,13 @@ Everything below was tested by **one person on one PC**. Treat anything not in t
 | The interface of 1.3: wiring diagram, find a socket, floor plan, history and notes, settings, mini window | demo data, in a browser and in the real window |
 | 1.3 on a real TL-PA7017 pair: scanning, both speeds, adapter names, the Adapters page | ✅ |
 | Find a socket while moving a real adapter | not tested |
+| Control page: firmware, chip, uptime; lights off and on; restart of each adapter | ✅ on a real TL-PA7017 pair, each change read back. Adapters were back in about 7 seconds |
+| Network password | writing a key was tested on the pair **with the key it already had**. Changing to a different one: only unit tests and demo data |
+| Add an adapter | reading the network key was tested on the pair; the rest only in unit tests and demo data |
 | Router check | run on a real network, over the cable and over Wi-Fi (which it noticed and said so) |
 | The "link down" view (a partner the local adapter lists with 0/0 that never answers) | simulated in a browser; on the real network the adapter showed this for a short while, before the view existed |
 | A two-adapter network drawn by the **new** interface from live data | the live two-adapter reading was verified headless; at the moment the new window was run, the remote adapter did not answer |
-| Device memory, retry, change detection, history store, settings file, CSV format, JSON state | unit tests (99, together with alerts, quiet hours, notebook and thinning of long histories), using frames and values modelled on the capture, not live traffic |
+| Device memory, retry, change detection, history store, settings file, CSV format, JSON state | unit tests (127, together with adapter control, alerts, quiet hours, notebook and thinning of long histories), using frames and values modelled on the capture, not live traffic |
 
 | **Not tested** | |
 |---|---|
@@ -148,14 +158,14 @@ Windows SmartScreen may warn about an unsigned app from an unknown publisher; ch
 | Action | How |
 |---|---|
 | Scan now | **Scan**, `F5` or `R` |
-| Switch page | tabs, or `1` to `5` |
+| Switch page | tabs, or `1` to `6` |
 | Find any command | `Ctrl+K` or `/` |
 | Rename, copy MAC, history of an adapter | click the adapter in the diagram |
 | Mini window | `M` |
 | What changed, and the technical log | *Activity* in the status bar, or `L` |
 | Shortcut help | `?` |
 
-Command-line switches: `--demo` (fake devices), `--lang=en` or `--lang=hr`, `--theme=light` or `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=file.png` (save a picture of the window and exit).
+Command-line switches: `--demo` (fake devices), `--lang=en` or `--lang=hr`, `--theme=light` or `--theme=dark`, `--accent=graphite|blue|green|orange|violet|pink`, `--page=devices|finder|map|history|control|settings|about`, `--minimized`, `--classic`, `--devtools`, `--shot=file.png` (save a picture of the window and exit).
 
 Files live in `%APPDATA%\PowerlineTool`: `settings.json` (settings and adapter names), `notebook.json` (measured sockets, notes, floor plan), `WebView2\` (the web view's profile) and, if enabled, `history.csv`.
 
@@ -194,7 +204,7 @@ Regenerate the screenshots: `powershell -File tools/make-screenshots.ps1`.
 
 ## How it works
 
-The adapters answer a handful of management messages sent as raw Ethernet frames. The Broadcom protocol was worked out by capturing what tpPLC sends on the author's own network and replaying the read-only requests. Everything that is known, and everything that is still a guess, is written down in **[docs/PROTOCOL.md](docs/PROTOCOL.md)**; the code layout and how the web interface talks to C# are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+The adapters answer a handful of management messages sent as raw Ethernet frames. The Broadcom protocol was worked out by capturing what tpPLC sends on the author's own network and from the public documentation of the [pla-util](https://github.com/serock/pla-util) project. Everything that is known, and everything that is still a guess, is written down in **[docs/PROTOCOL.md](docs/PROTOCOL.md)**; the code layout and how the web interface talks to C# are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## Known limitations
 
@@ -202,7 +212,8 @@ The adapters answer a handful of management messages sent as raw Ethernet frames
 - Which adapter is "local" is decided with a heuristic that matched tpPLC on the tested pair, but is not proven in general.
 - Speeds are shown as the adapter reports them (`value & 0x3FFF`). They matched tpPLC (about 210 Mbps vs 212) on the tested pair, but the meaning of the high bits is a guess.
 - A partner that never answers the first discovery is only known by the MAC address the local adapter lists, so it is shown without firmware.
-- No firmware update, password change, LED, restart or power-saving control. Those commands have not been captured, and the tool is deliberately read-only.
+- No firmware update and no power-saving control. Restart, lights, password and pairing work on Broadcom adapters only, and not in the classic window.
+- An adapter hands its network key to any computer connected to it by cable. The password keeps out strangers on the mains wiring, not people in your home network.
 - The Qualcomm code path has never run against a real adapter.
 
 ## Third-party components

@@ -8,7 +8,7 @@
   const $$ = (s, e = document) => [...e.querySelectorAll(s)];
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const REPO = "https://github.com/TheFullyNormalWorkindCoder/powerline-tool";
-  const PAGES = ["devices", "finder", "map", "history", "settings"];
+  const PAGES = ["devices", "finder", "map", "history", "control", "settings"];
 
   // ---------------------------------------------------------------- state
   let S = null;                       // latest state from the host
@@ -69,7 +69,7 @@
   const act = (name, data = {}) => `data-act="${name}"` + Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
   const button = (name, label, data, cls = "") => `<button type="button" class="btn ${cls}" ${act(name, data)}>${esc(label)}</button>`;
   /** A button that destroys something asks once more, in place. */
-  const careful = (name, label, question) => `<button type="button" class="btn ${asking === name ? "ask" : ""}" ${act(name, { careful: 1 })}>${esc(asking === name ? question : label)}</button>`;
+  const careful = (name, label, question, data = {}) => { const ask = asking === name + (data.mac || ""); return `<button type="button" class="btn ${ask ? "ask" : ""}" ${act(name, { careful: 1, ...data })} ${S.control.busy ? "disabled" : ""}>${esc(ask ? question : label)}</button>`; };
 
   // ---------------------------------------------------------------- the network
   const isDown = l => l.tx === 0 && l.rx === 0;   // an adapter reports 0/0 for a partner it lists but cannot reach
@@ -120,7 +120,7 @@
     return `<h1>${t(`v.${v.kind}.t`, who)}</h1><p class="lede">${t(`v.${v.kind}.s`, ...sub)}</p>
       <div style="margin-top:1.5rem">${boards(all)}</div>
       <div class="under">${sorter}<div class="row">${button("copy-summary", t("tools.copy"), {}, "quiet")}${button("export", t("tools.csv"), { format: "csv" }, "quiet")}${button("export", t("tools.json"), { format: "json" }, "quiet")}</div></div>
-      <div class="facts"><div class="said"><p>${t("fact.half")}</p>${cable <= 100 && all.some(l => l.min > cable) ? `<p>${t("fact.cable", cable)}</p>` : ""}</div>${routerBox()}</div>`;
+      <div class="facts"><div class="said"><p>${t("fact.half")}</p>${cable <= 100 && all.some(l => l.min > cable) ? `<p>${t("fact.cable", cable)}</p>` : ""}${factoryKey() ? `<p>${t("fact.factory")} <button type="button" class="link" ${act("page", { page: "control" })}>${t("fact.factoryBtn")}</button></p>` : ""}</div>${routerBox()}</div>`;
   }
 
   /** One wiring board per adapter that links start from; normally just the one at this computer. */
@@ -171,7 +171,7 @@
     const facts = item("dev.mac", esc(macText(mac))) + (d ? item("dev.firmware", esc(d.firmware)) + item("dev.nid", S.settings.hideMacs ? "" : esc(d.nid)) + item("dev.tei", d.tei || "") + item("dev.role", esc(d.role)) + item("dev.via", esc(d.nic)) + item("dev.seen", agoTag(d.lastSeen)) : "");
     const rename = renaming === mac
       ? `<form class="inline" data-form="rename" data-mac="${esc(mac)}"><input class="field" name="name" maxlength="40" value="${esc(nameOf(mac))}" aria-label="${t("dev.name")}" autocomplete="off"><button class="btn main">${t("btn.save")}</button>${button("rename-cancel", t("btn.cancel"))}</form>`
-      : `<div class="row">${button("rename", t("dev.rename"), { mac })}${button("copy", t("dev.copyMac"), { text: mac })}${l && (S.history[l.key] || []).length ? button("history-for", t("dev.history"), { key: l.key }) : ""}${l && l.a === local().mac ? button("find-for", t("dev.find"), { mac }) : ""}</div>`;
+      : `<div class="row">${button("rename", t("dev.rename"), { mac })}${button("copy", t("dev.copyMac"), { text: mac })}${l && (S.history[l.key] || []).length ? button("history-for", t("dev.history"), { key: l.key }) : ""}${l && l.a === local().mac ? button("find-for", t("dev.find"), { mac }) : ""}${d && d.control ? button("page", t("dev.control"), { page: "control" }) : ""}</div>`;
     return `<div class="details ${cls}"><dl>${facts}</dl>${d && d.linksStale ? `<p class="soft">${t("dev.old")}</p>` : ""}${rename}</div>`;
   }
 
@@ -422,7 +422,64 @@
       opt(t("set.reset"), careful("reset-settings", t("set.reset"), t("set.resetQ")), t("set.reset.d"))])}
       ${group("set.keys", SHORTCUTS.map(([k, label]) => opt(t(label), keys(...k))))}`;
   }
-  const SHORTCUTS = [[["F5", "R"], "sc.scan"], [["1", "2", "3", "4", "5"], "sc.pages"], [["Ctrl K", "/"], "sc.palette"], [["L"], "sc.log"], [["M"], "sc.mini"], [["?"], "sc.help"]];
+  const SHORTCUTS = [[["F5", "R"], "sc.scan"], [["1", "–", "6"], "sc.pages"], [["Ctrl K", "/"], "sc.palette"], [["L"], "sc.log"], [["M"], "sc.mini"], [["?"], "sc.help"]];
+
+  // ---------------------------------------------------------------- page: control
+  const M = { password: "", sent: "", done: "", askedAt: -1, wait: null };
+  const mine = () => S.devices.filter(d => d.control);
+  const factoryKey = () => S.devices.some(d => d.factoryKey);
+
+  /** "3 h", for how long an adapter has been running. */
+  function since(ts) {
+    const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    return s < 60 ? t("for.s", s) : s < 3600 ? t("for.m", Math.floor(s / 60)) : s < 172800 ? t("for.h", Math.floor(s / 3600)) : t("for.d", Math.floor(s / 86400));
+  }
+
+  function pageControl() {
+    const list = mine(), c = S.control;
+    if (!list.length && !c.pairing) return `<h1>${t("nav.control")}</h1><p class="lede">${t(S.devices.length ? "ctl.unsupported" : "ctl.none")}</p>`;
+    const open = factoryKey(), quiet = list.filter(d => d.stale), me = (local() || {}).mac, off = c.busy ? "disabled" : "";
+    const row = d => {
+      const i = c.details[d.mac];
+      const facts = i ? [t("ctl.fw", esc(i.version)), i.chip && esc(i.chip), i.built && t("ctl.built", new Date(i.built).toLocaleDateString(lang(), { year: "numeric", month: "short", day: "numeric" }))].filter(Boolean).join(", ") + `<br>${t("ctl.up", `<span data-since="${i.startedAt}"></span>`)}` : d.stale ? t("q.stale") : esc(d.firmware);
+      return `<li>${Charts.socket(d.stale ? "off" : d.mac === me ? "here" : "ok", 46)}<div class="who"><span class="name">${esc(d.name)}</span><small>${facts}</small></div><div class="row">
+        ${i && i.ledsOn != null ? careful(i.ledsOn ? "leds-off" : "leds-on", t(i.ledsOn ? "ctl.ledsOff" : "ctl.ledsOn"), t("ctl.restartsQ"), { mac: d.mac }) : ""}${careful("restart", t("ctl.restart"), t("ctl.restartQ"), { mac: d.mac })}</div></li>`;
+    };
+    const many = list.length > 1, lit = list.map(d => (c.details[d.mac] || {}).ledsOn);
+    const all = many ? `<div class="row">${lit.includes(true) ? careful("leds-off", t("ctl.allOff"), t("ctl.allQ")) : lit.includes(false) ? careful("leds-on", t("ctl.allOn"), t("ctl.allQ")) : ""}${careful("restart", t("ctl.allRestart"), t("ctl.allQ"))}</div>` : "";
+    const sure = asking === "password";
+    const password = M.done ? `<p>${t("pw.done")}</p><p class="secret">${esc(M.done)}</p><div class="row">${button("copy", t("btn.copy"), { text: M.done })}${button("pw-hide", t("pw.hide"))}</div>`
+      : `<form data-form="password"><label for="fPw">${t("pw.label")}</label><div class="inline"><input id="fPw" name="password" class="field num" required minlength="12" maxlength="64" pattern="[ -~]{12,64}" title="${t("pw.rule")}" value="${esc(M.password)}" autocomplete="off" spellcheck="false" ${off}>${button("pw-suggest", t("pw.suggest"))}</div>
+        <p class="soft" style="margin:.4rem 0 .9rem">${t("pw.rule")}</p>${quiet.length ? `<p style="margin-bottom:.9rem">${t("pw.quiet", esc(quiet.map(d => d.name).join(", ")))}</p>` : ""}${sure ? `<p style="margin-bottom:.9rem">${t("pw.write")}</p>` : ""}<button class="btn ${sure ? "ask" : "main"}" ${off || (quiet.length ? "disabled" : "")}>${t(sure ? "pw.sure" : "pw.set", list.length)}</button></form>`;
+    return `<h1>${t(open ? "ctl.open.t" : "ctl.own.t")}</h1><p class="lede">${t(open ? "ctl.open.s" : "ctl.own.s")}</p>
+      ${c.busy ? `<div class="banner calm"><p>${t("busy." + c.busy)}</p></div>` : ""}
+      <div class="section"><div class="head" style="margin:0"><h2>${t("ctl.adapters")}</h2>${all}</div><ul class="adapters">${list.map(row).join("")}</ul>
+        <p class="soft" style="margin-top:.6rem;max-width:44rem">${t("ctl.ledsNote")} ${t("ctl.fwNote")} <button type="button" class="link" ${act("open", { url: "https://www.tp-link.com/support/download/tl-pa7017/" })}>${t("ctl.fwBtn")}</button></p></div>
+      <div class="twin section"><div><h2>${t("pw.t")}</h2><p class="soft" style="margin:.25rem 0 .9rem">${t("pw.s")}</p>${password}</div><div><h2>${t("pair.t")}</h2>${pairBox(c.pairing, off)}</div></div>`;
+  }
+
+  function pairBox(p, off) {
+    if (!p) return `<p class="soft" style="margin:.25rem 0 .9rem">${t("pair.s")}</p><button type="button" class="btn" ${act("pair-start")} ${off}>${t("pair.start")}</button>`;
+    const at = { swap: 0, found: 1, back: 2, done: 3 }[p.step], name = p.mac ? esc(nameOf(p.mac)) : "";
+    const steps = ["pair.1", "pair.2", "pair.3"].map((k, i) => `<li class="${i < at ? "past" : i === at ? "now" : ""}"><div>${t(k)}${i === at && at === 0 ? `<p class="soft">${t("pair.looking")}</p>` : ""}${i === 1 && at === 1 ? `<p>${t("pair.found", name, esc(macText(p.mac)))}</p><button type="button" class="btn main" ${act("pair-write")} ${off}>${t("pair.write")}</button>` : ""}${i === 2 && at === 2 ? `<p class="soft">${t("pair.wait")}</p>` : ""}</div></li>`).join("");
+    return `<ol class="pairing">${steps}</ol>${at === 3 ? `<p style="margin-bottom:.9rem"><b>${t("pair.done", name)}</b></p>` : ""}${button("pair-cancel", t(at === 3 ? "pair.finish" : "btn.cancel"))}`;
+  }
+
+  /** Asks for details that are missing, and keeps scans coming while an adapter is being paired. */
+  function controlScan() {
+    if (S.control.busy || S.scanning) return;
+    if (page === "control" && M.askedAt !== S.lastScan && mine().some(d => !d.stale && !S.control.details[d.mac])) { M.askedAt = S.lastScan; send("adapterInfo"); }
+    const p = S.control.pairing;
+    if (p && p.step !== "done" && !M.wait) M.wait = setTimeout(() => { M.wait = null; send("scan"); }, 2000);
+  }
+
+  /** 20 letters and digits that are hard to mix up, about 100 bits. */
+  function suggestPassword() {
+    const abc = "abcdefghjkmnpqrstuvwxyz23456789"; let out = "";
+    while (out.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && out.length < 20) out += abc[b % 31];
+    return out.match(/.{5}/g).join("-");
+  }
+  const macsOf = d => d.mac ? [d.mac] : mine().filter(x => !x.stale).map(x => x.mac);
 
   // ---------------------------------------------------------------- page: about
   function pageAbout() {
@@ -472,7 +529,7 @@
     return true;
   }
 
-  const VIEWS = { devices: pageDevices, finder: pageFinder, map: pageMap, history: pageHistory, settings: pageSettings, about: pageAbout };
+  const VIEWS = { devices: pageDevices, finder: pageFinder, map: pageMap, history: pageHistory, control: pageControl, settings: pageSettings, about: pageAbout };
 
   function render(force) {
     if (!S) return;
@@ -512,6 +569,7 @@
   function tick() {
     if (!S) return;
     $$("[data-ago]").forEach(e => { e.textContent = ago(+e.dataset.ago); });
+    $$("[data-since]").forEach(e => { e.textContent = since(+e.dataset.since); });
     const c = $("#clock"); if (!c) return;
     const next = S.nextScanAt && S.settings.autoRefresh ? Math.max(0, Math.ceil((S.nextScanAt - Date.now()) / 1000)) : null;
     c.textContent = S.scanning ? t("status.scanning") : !S.lastScan ? t("status.never") : t("status.updated", ago(S.lastScan)) + (next != null && page !== "finder" ? ", " + t("status.next", next) : "");
@@ -557,7 +615,7 @@
 
   // ---------------------------------------------------------------- actions
   function set(key, val) { S.settings[key] = val; send("settings", { settings: { [key]: val } }); render(); }
-  function go(p) { page = p; asking = null; F.place = ""; render(true); $("#main").scrollTop = 0; finderScan(); }
+  function go(p) { page = p; asking = null; F.place = M.password = ""; render(true); $("#main").scrollTop = 0; finderScan(); if (p === "control" && !S.control.busy) send("adapterInfo"); }
   function copy(text) { send("copy", { text }); toast("good", t("toast.copied")); }
   const nextTheme = () => set("theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
@@ -588,6 +646,14 @@
     "room-add": () => { plan.grew = true; const n = S.plan.rooms.length; send("putRoom", { name: t("plan.room") + " " + (n + 1), x: .36 + (n % 4) * .04, y: .3 + (n % 4) * .05, w: .26, h: .36 }); },
     "room-delete": () => { const id = plan.sel; plan.sel = null; send("removeRoom", { id }); },
     "plan-clear": () => { plan.sel = null; send("clearPlan"); },
+    restart: d => send("restart", { macs: macsOf(d) }),
+    "leds-on": d => send("leds", { macs: macsOf(d), on: true }),
+    "leds-off": d => send("leds", { macs: macsOf(d), on: false }),
+    "pw-suggest": () => { M.password = suggestPassword(); render(true); },
+    "pw-hide": () => { M.done = ""; render(true); },
+    "pair-start": () => send("pairStart"),
+    "pair-write": () => send("pairWrite"),
+    "pair-cancel": () => send("pairCancel"),
     set: d => set(d.key, d.key === "textSize" ? +d.val : d.val === "true" ? true : d.val),
     open: d => send("open", { url: d.url }),
     "open-folder": () => send("openFolder"),
@@ -599,10 +665,10 @@
   document.addEventListener("click", ev => {
     if (ev.target.id === "overlay") return closeOverlay();
     const el = ev.target.closest("[data-act]");
-    const name = el && el.dataset.act;
-    if (asking && name !== asking) { asking = null; if (!el) render(); }
+    const name = el && el.dataset.act, key = el && name + (el.dataset.mac || "");
+    if (asking && key !== asking && !ev.target.closest('[data-form="password"] button:not([type])')) { asking = null; if (!el) render(); }
     if (!el || !S) return;
-    if (el.dataset.careful && asking !== name) { asking = name; render(true); return; }
+    if (el.dataset.careful && asking !== key) { asking = key; render(true); return; }
     asking = null; ACTIONS[name](el.dataset);
   });
 
@@ -613,6 +679,7 @@
     switch (f.dataset.form) {
       case "rename": { const name = value("name"); renaming = null; if (name) send("rename", { mac: f.dataset.mac, name }); render(true); break; }
       case "measure": if (value("place")) { F.run = { place: value("place"), tx: [], rx: [], lost: 0 }; F.seen = S.lastScan; render(true); finderScan(); } break;
+      case "password": M.password = value("password"); if (asking === "password") { asking = null; M.sent = M.password; send("setPassword", { password: M.sent }); } else asking = "password"; render(true); break;
       case "note": if (value("text")) { send("addNote", { text: value("text") }); f.reset(); } break;
       case "room": { const r = S.plan.rooms.find(r => r.id === plan.sel); if (r) { r.name = value("name"); send("putRoom", { id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h }); } plan.sel = null; render(true); break; }
     }
@@ -622,6 +689,7 @@
     const el = ev.target;
     if (el.type === "range") el.nextElementSibling.textContent = rangeText(el.dataset.set, el.value);
     if (el.id === "fPlace") F.place = el.value;
+    if (el.id === "fPw") { M.password = el.value; if (asking === "password") asking = null; }
   });
   document.addEventListener("change", ev => {
     const el = ev.target, pick = el.dataset.pick, key = el.dataset.set;
@@ -702,10 +770,11 @@
         const newest = Math.max(0, ...S.events.map(e => e.ts));
         if (lastEvent !== null) S.events.filter(e => e.ts > lastEvent).forEach(e => toast(isBad(e) ? "bad" : "good", eventText(e)));
         lastEvent = newest;
-        finderScan(); render(); break;
+        finderScan(); controlScan(); render(); break;
       }
       case "page": if (VIEWS[m.page]) { page = m.page; if (S) go(page); } break;
       case "log": logLines.push(m.line); if (logLines.length > 600) logLines.splice(0, 200); if (activityOpen && S) renderActivity(); break;
+      case "password": if (m.ok) { M.done = M.sent; M.password = ""; } M.sent = ""; render(true); break;
       case "router": router = { report: m.report }; routerBusy = false; render(); break;
       case "toast": toast(m.kind || "good", m.title, m.text); break;
       case "saved": toast("good", t("toast.saved"), m.path); break;

@@ -16,8 +16,8 @@ class AboutForm : Form
         var text = new Label
         {
             Left = 24, Top = 110, Width = 410, Height = 90,
-            Text = L.T("A small, reliable replacement for TP-Link's tpPLC utility. Read-only: it never changes anything on your adapters.\n\nMIT licence. Not affiliated with TP-Link.",
-                       "Mala, pouzdana zamjena za TP-Linkov tpPLC. Samo čita: ne mijenja ništa na tvojim adapterima.\n\nMIT licenca. Nije povezano s TP-Linkom."),
+            Text = L.T("A small, reliable replacement for TP-Link's tpPLC utility. This classic window only reads; it never changes anything on your adapters.\n\nMIT licence. Not affiliated with TP-Link.",
+                       "Mala, pouzdana zamjena za TP-Linkov tpPLC. Ovaj klasični prozor samo čita: ne mijenja ništa na tvojim adapterima.\n\nMIT licenca. Nije povezano s TP-Linkom."),
         };
         var link = new LinkLabel { Text = Updater.RepoUrl, Left = 24, Top = 206, AutoSize = true };
         link.LinkClicked += (_, _) => Updater.Open(Updater.RepoUrl);

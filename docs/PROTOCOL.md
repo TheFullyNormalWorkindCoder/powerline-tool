@@ -2,7 +2,7 @@
 
 What Powerline Tool sends to powerline adapters, and what it understands from the answers.
 
-> **Status: observed, not official.** The Broadcom part below was reverse-engineered by capturing the traffic of TP-Link's tpPLC utility between a PC and a pair of TL-PA7017 adapters, then replaying the read-only requests. No vendor documentation was used. Anything marked *guess* is an interpretation that fits the captures, not something confirmed.
+> **Status: observed, not official.** The Broadcom part below was reverse-engineered by capturing the traffic of TP-Link's tpPLC utility between a PC and a pair of TL-PA7017 adapters, then replaying them. Names of messages and variables come from the public [pla-util](https://github.com/serock/pla-util) and [mediaxtream-dissector](https://github.com/serock/mediaxtream-dissector) projects. No vendor documentation was used. Anything marked *guess* is an interpretation that fits the captures, not something confirmed.
 
 All frames are plain Layer-2 Ethernet frames, so the PC must be on the same LAN segment as an adapter (an unmanaged switch in between is fine).
 
@@ -23,7 +23,7 @@ Tested on: TP-Link TL-PA7017 (firmware id `tpver_701E14_190426_901`, reports `"b
 |---|---|
 | `ver` | `0x01` on the discovery request, `0x02` on everything else (requests and replies) |
 | `op` | request opcode; the reply uses `op + 1` |
-| `A0 00 00 00 1F 84` | constant in every captured frame (*guess:* protocol/session marker) |
+| `A0 00 00 00 1F 84` | high byte of the message type (`0xA0xx`), two bytes of fragment info, and the vendor OUI `00:1F:84` |
 | `id` | random one-byte request id, **echoed by the reply**. Used to match replies to requests |
 | args | opcode specific |
 
@@ -50,14 +50,16 @@ Reply body: `02 71 <hdr> 01 <index> <len> <ASCII firmware id>`
 #### `0x5C` / `0x5D` Get variable
 
 Unicast to one adapter. Request body: `02 5C <hdr> <id> <var>`.
-Reply body: `02 5D <hdr> <id> 01 <len:u16 LE> <data>`.
+Reply body: `02 5D <hdr> <id> <element size> <count:u16 LE> <data>`.
 
 | `var` | Data | Used for |
 |---|---|---|
 | `0x23` | 7 bytes | **Network ID (NID)**. Needed for the rates request |
 | `0x1B` | 64 bytes, ASCII, zero padded | Firmware id string |
-| `0x24` | 16 bytes | Not interpreted (*guess:* key related, deliberately not displayed or exported) |
-| others | | Not decoded. tpPLC also reads `0x09 0x0A 0x0B 0x0C 0x3E 0x3F 0x69 0x95` |
+| `0x24` | 16 bytes | **Network key (NMK)**. Read only for a password change and for pairing; never displayed, stored or exported |
+| `0x3F` | one u32 LE | LED options. Bit `0x10000000` on = lights work |
+| `0x95` | one u16 LE | User options. tpPLC sets `0x0047` for lights off and `0` for on |
+| others | | tpPLC also reads `0x09`–`0x0C` (device password in four parts), `0x3E` (LED control) and `0x69` |
 
 #### `0x2C` / `0x2D` Station link rates
 
@@ -68,11 +70,30 @@ The rate is the low 14 bits of each `u16` (`value & 0x3FFF`). In the captures th
 
 The two directions are mirrored between the two ends: adapter A reports `(tx=212, rx=146)` for B, and B reports `(tx=146, rx=212)` for A.
 
+#### `0x4C` / `0x4D` Station info
+
+No arguments. After the header: chip, hardware, firmware revision, chip id and two configuration versions (u32 each), a count and that many 5-byte code block versions, **uptime in seconds** (u32), a length and a **build text**, then the **firmware version** as build, minor, major. The build text names the board (`BCM960355`) and the compile date.
+
+#### `0x58` / `0x59` Set variable
+
+Request body: `02 58 <hdr> <id> <var> 00 <element size> <count:u16 LE> <data>`. The reply has one status byte, `00` = accepted. This holds for the two messages below as well.
+
+Lights, as tpPLC does it: write `0x95`, write `0x3F`, restart. The adapter reads them only while starting.
+
+#### `0x20` / `0x21` Restart
+
+No arguments. The adapter answers first, then restarts. A TL-PA7017 was reachable again after about 4 seconds; the link to its partner takes a little longer.
+
+#### `0x18` / `0x19` Set key
+
+Request body: `02 18 <hdr> <id> <NMK:16> 00 00`. The first `00` lets the adapter derive the network ID from the key, the second is the security level at which the Pair button works. No restart is needed. tpPLC writes the far adapters first and the near one last, because the far ones are reached through it.
+
+The key is made from the password as in HomePlug AV: SHA-256 over the password followed by `08 85 6D AF 7C F5 81 86`, hashed 1000 times in total, first 16 bytes. The factory password of all brands is `HomePlugAV`, whose network ID is `B0F2E695666B03`. That is how the app recognizes it without reading the key.
+
 ### Observed but not implemented
 
 | Frame | Seen | Notes |
 |---|---|---|
-| op `0x4C` / `0x4D` | 317-byte reply | Looks like a block of counters / statistics |
 | op `0x5C` var `0x69` | 1026-byte reply | Large table, not decoded |
 | op `0x60` / `0x61` | short reply | Not decoded |
 | EtherType `0x22E3` broadcast | sent once per scan by tpPLC | Not decoded; not needed for scanning |

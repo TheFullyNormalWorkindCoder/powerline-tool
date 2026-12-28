@@ -13,10 +13,10 @@ public static class DemoData
         int ab = Wobble(223, tick, 0), ba = Wobble(145, tick, 1), ac = Wobble(48, tick, 2), ca = Wobble(61, tick, 3);
         return new List<PlcDevice>
         {
-            new() { Mac = A, IsLocal = true, Role = "CCo", Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 1, Nic = "Ethernet",
+            new() { Mac = A, IsLocal = true, Role = "CCo", Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 1, Nic = "Ethernet", Controllable = true,
                     Links = { new PlcLink(B, ab, ba), new PlcLink(C, ac, ca) } },
-            new() { Mac = B, Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 2, Nic = "Ethernet", Links = { new PlcLink(A, ba, ab) } },
-            new() { Mac = C, Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 3, Nic = "Ethernet", Links = { new PlcLink(A, ca, ac) } },
+            new() { Mac = B, Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 2, Nic = "Ethernet", Controllable = true, Links = { new PlcLink(A, ba, ab) } },
+            new() { Mac = C, Firmware = "tpver_demo_1.0", Nid = "00112233445566", Tei = 3, Nic = "Ethernet", Controllable = true, Links = { new PlcLink(A, ca, ac) } },
         };
     }
 

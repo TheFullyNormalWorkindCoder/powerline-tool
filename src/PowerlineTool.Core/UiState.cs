@@ -3,7 +3,11 @@ using System.Text.Json;
 namespace PowerlineTool.Core;
 
 /// <summary>Things the user interface needs to know that the coordinator does not keep.</summary>
-public record UiFlags(string Version, bool Demo, DateTime? NextScanAt, bool Sniffing, bool NpcapMissing, bool StartWithWindows, bool Mini = false);
+public record UiFlags(string Version, bool Demo, DateTime? NextScanAt, bool Sniffing, bool NpcapMissing, bool StartWithWindows, bool Mini = false,
+    string Busy = null, Pairing Pairing = null, IReadOnlyDictionary<string, AdapterDetails> Details = null);
+
+/// <summary>Details asked for on the Control page. Holds the start time instead of the uptime, so it stays right as time passes.</summary>
+public record AdapterDetails(string Version, string Chip, string Built, long StartedAt, bool? LedsOn);
 
 /// <summary>Turns the application state into the JSON the web interface renders. Property names are camelCase.</summary>
 public static class UiState
@@ -44,12 +48,13 @@ public static class UiState
                 devices = c.Devices.Select(d => new
                 {
                     mac = d.Mac, name = s.NameOf(d.Mac), local = d.IsLocal, role = d.Role, firmware = d.Firmware, nid = d.Nid, tei = d.Tei,
-                    nic = d.Nic, stale = d.Stale, missed = d.Missed, linksStale = d.LinksStale, lastSeen = Ms(d.LastSeen),
+                    nic = d.Nic, stale = d.Stale, missed = d.Missed, linksStale = d.LinksStale, control = d.Controllable, factoryKey = BcmControl.IsFactoryNetwork(d.Nid), lastSeen = Ms(d.LastSeen),
                     links = d.Links.Select(l => new
                     {
                         peer = l.Peer, peerName = s.NameOf(l.Peer), tx = l.Tx, rx = l.Rx, quality = Quality.Of(l.Min).ToString().ToLowerInvariant(),
                     }).ToList(),
                 }).ToList(),
+                control = new { busy = f.Busy, pairing = f.Pairing is { } p ? new { step = p.Step.ToString().ToLowerInvariant(), mac = p.Mac } : null, details = f.Details ?? new Dictionary<string, AdapterDetails>() },
                 history,
                 spots = c.Notebook.Spots,
                 notes = c.Notebook.Notes,

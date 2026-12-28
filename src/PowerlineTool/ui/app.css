@@ -265,6 +265,23 @@ tbody td { font-family: var(--din); font-size: 1rem; font-variant-numeric: tabul
 form.inline { display: flex; gap: .5rem; margin-top: .75rem; }
 form.inline .field { flex: 1; min-width: 0; }
 
+/* ---------- control ---------- */
+.banner.calm { border-color: var(--edge); }
+.adapters { list-style: none; background: var(--plate); border-radius: 6px; margin-top: .75rem; }
+.adapters li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .9rem 1.25rem; }
+.adapters li + li { border-top: 1px solid var(--line); }
+.adapters .who { flex: 1 1 14rem; }
+.twin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.75rem 3rem; align-items: start; }
+.twin label { display: block; margin-bottom: .35rem; }
+.twin .inline { display: flex; gap: .5rem; }
+.twin .inline .field { flex: 1; min-width: 0; }
+.secret { margin: .5rem 0 .9rem; font: 600 1.375rem/1.3 var(--din); overflow-wrap: anywhere; user-select: text; }
+.pairing { list-style: none; counter-reset: s; margin: .5rem 0 1rem; }
+.pairing li { counter-increment: s; display: flex; gap: .9rem; padding: .5rem 0; color: var(--soft); }
+.pairing li::before { content: counter(s); font: 600 1.1875rem/1.3 var(--din); min-width: 1rem; }
+.pairing li.now { color: var(--ink); }
+.pairing li p { margin: .35rem 0 .5rem; }
+
 /* ---------- settings, about ---------- */
 .group { display: grid; grid-template-columns: 12rem minmax(0, 42rem); gap: .5rem 2.5rem; padding: 1.5rem 0; border-top: 1px solid var(--line); }
 .group:first-of-type { border-top: 0; padding-top: .5rem; }
@@ -322,8 +339,8 @@ body.mini #page { padding: .75rem .9rem; }
 /* ---------- narrow windows ----------
    app.js sets .mid and .small on <html> from the window width and the chosen text size; media queries do not know the latter. */
 .mid .bar { gap: .75rem; padding: 0 .75rem; }
-.mid .tab { padding: 0 .55rem; }
-.mid .tab[aria-current]::after { left: .55rem; right: .55rem; }
+.mid .tab { padding: 0 .42rem; }
+.mid .tab[aria-current]::after { left: .42rem; right: .42rem; }
 .mid .bar .btn:not(.main) span { display: none; }
 .mid .bar .btn:not(.main) { padding: .3rem .5rem; }
 .mid #page, .mid #banners { padding-left: 1.25rem; padding-right: 1.25rem; }
@@ -332,7 +349,7 @@ body.mini #page { padding: .75rem .9rem; }
 .small .bar { flex-wrap: wrap; }
 .small .tabs { order: 3; width: 100%; min-height: 2.5rem; overflow-x: auto; }
 .small .brand { min-height: 3rem; }
-.small .facts, .small .probe, .small .below, .small .group { grid-template-columns: minmax(0, 1fr); }
+.small .facts, .small .probe, .small .below, .small .group, .small .twin { grid-template-columns: minmax(0, 1fr); }
 .small .board { --end: 9.5rem; --riser: 2.75rem; }
 .small .end .socket { display: none; }
 .small .src .legend { margin-left: 0; }
